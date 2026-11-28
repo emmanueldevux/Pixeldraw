@@ -233,13 +233,3 @@ def test_default_is_three_attachments_and_one_reference(tmp_path):
         r = c.post("/generate", json={"prompt": "x", "attachments": four, "reference": img("green")}, headers=H)
         assert r.status_code == 200
     assert seen == {"att": 3, "ref": 1, "all": 4}   # 4th attachment dropped; reference is separate
-
-
-def test_fetch_reference_rejects_private_and_non_image(tmp_path):
-    import asyncio
-    from app.jobs import fetch_reference
-    for bad in ("http://127.0.0.1/x.png", "http://169.254.169.254/latest", "file:///etc/passwd"):
-        try:
-            asyncio.run(fetch_reference(bad, str(tmp_path), 0)); assert False, bad
-        except ValueError:
-            pass

@@ -1,7 +1,3 @@
-"""Drivers: the part that actually produces an image for one prompt on one account."""
-
-from __future__ import annotations
-
 import asyncio
 import io
 import json
@@ -9,10 +5,10 @@ import math
 import os
 import random
 import re
+import zipfile
 from dataclasses import dataclass, field
 from typing import Optional
 
-# ── Stealth modules ──
 try:
     from .stealth_behavior import (
         pick_archetype, weibull_sample, gev_scatter, fitts_time,
@@ -37,8 +33,6 @@ except ImportError:
     except ImportError:
         _STEALTH_AVAILABLE = False
 
-
-# Path directly to the app folder
 SELECTORS_PATH = os.getenv("FLOW_SELECTORS", os.path.join(os.path.dirname(__file__), "flow_selectors.json"))
 GENERATION_TIMEOUT_MS = int(os.getenv("FLOW_GENERATION_TIMEOUT_MS", "180000"))
 HEADLESS = os.getenv("FLOW_HEADLESS", "1") != "0"
@@ -47,25 +41,19 @@ STEALTH_ENABLED = os.getenv("FLOW_STEALTH", "1") != "0" and _STEALTH_AVAILABLE
 STEALTH_DEBUG   = os.getenv("FLOW_STEALTH_DEBUG", "0") == "1"
 PROFILE_DIR     = os.getenv("FLOW_PROFILE_DIR", os.path.join("data", "profiles"))
 
-
 class NeedsHuman(Exception): pass
 class Retryable(Exception): pass
 class NeedsCalibration(NeedsHuman): pass
-
 
 @dataclass
 class Job:
     id: str
     prompt: str
-    aspect: str = "1:1"                          # "1:1" | "16:9" | "9:16" | "4:5" ...
-    reference_files: list[str] = field(default_factory=list)   # ALL images to upload (attachments first, then the reference)
-    attachment_files: list[str] = field(default_factory=list)  # the user's product photo / attachments
-    reference_file: Optional[str] = None                       # the single style reference
-
+    aspect: str = "1:1"
+    reference_files: list[str] = field(default_factory=list)
 
 class Driver:
     async def generate(self, job: Job, storage_state_path: str) -> bytes: raise NotImplementedError
-
 
 class MockDriver(Driver):
     async def generate(self, job: Job, storage_state_path: str) -> bytes:
@@ -78,7 +66,6 @@ class MockDriver(Driver):
         im.save(buf, "PNG")
         return buf.getvalue()
 
-
 def load_selectors(path: str = SELECTORS_PATH) -> dict:
     try:
         with open(path) as f: return json.load(f)
@@ -88,7 +75,6 @@ def _sel(cfg: dict, key: str) -> str:
     v = cfg.get(key)
     if not v or str(v).startswith("TODO"): raise NeedsCalibration(f"flow_selectors.json: '{key}' is not set yet")
     return v
-
 
 _PROFILE_CACHE: dict[str, object] = {}
 
@@ -102,7 +88,7 @@ def _get_or_create_profile(storage_state_path: str):
     cached = _PROFILE_CACHE.get(key)
     if cached is not None: return cached
     profile_path = os.path.join(PROFILE_DIR, f"{key}.json")
-    profile = load_or_create_profile(profile_path=profile_path, seed=storage_state_path)
+    profile = load_or_create_profile(profile_path=profile_path, seed=key)
     _PROFILE_CACHE[key] = profile
     if STEALTH_DEBUG: print(f"[stealth] profile for '{key}': {profile.archetype_id}")
     return profile
@@ -118,7 +104,6 @@ async def _execute_archetype_async(page, archetype, *, viewport_w: int, viewport
     pause = max(lo, min(hi, weibull_sample(k=0.75, lam=(lo + hi) / 2, rng=rng)))
     if debug: print(f"[stealth]   archetype '{archetype.name}': initial pause {pause:.1f}s")
     await asyncio.sleep(pause)
-    log["steps"].append(("initial_pause", pause))
 
     edge = rng.choice(["top", "left", "right"])
     if edge == "top": start = (rng.randint(100, viewport_w - 100), 0)
@@ -139,40 +124,12 @@ async def _execute_archetype_async(page, archetype, *, viewport_w: int, viewport
             await page.mouse.move(max(0, min(px, viewport_w)), max(0, min(py, viewport_h)))
             await asyncio.sleep(max(0.003, per_step_s + rng.gauss(0, per_step_s * 0.2)))
     except Exception: pass
-    log["steps"].append(("mouse_enter", edge, target, len(path)))
-
-    scroll_target = int(doc_height * archetype.scroll_depth_frac) + rng.randint(-200, 200)
-    scroll_target = max(100, min(scroll_target, doc_height - 200))
-    if archetype.input_device == "trackpad": seq = trackpad_scroll_sequence(scroll_target, rng)
-    elif archetype.input_device == "keyboard": seq = keyboard_scroll_sequence(scroll_target, rng)
-    else: seq = wheel_scroll_sequence(scroll_target, rng)
-
-    final_scroll = 0
-    try:
-        for pos, delay in seq:
-            await page.evaluate(f"window.scrollTo(0, {pos})")
-            final_scroll = pos
-            await asyncio.sleep(delay)
-    except Exception: pass
-    log["steps"].append(("scroll", archetype.input_device, final_scroll, len(seq)))
-
-    read_time = weibull_sample(k=archetype.read_pause_k, lam=archetype.read_pause_lam, rng=rng)
-    read_time = max(0.5, min(read_time, 8.0))
-    intensity = {"neglect": "none", "horizontal": "active", "vertical": "light", "marker": "marker"}.get(archetype.cursor_read_style, "light")
-    drift = drift_path(target, read_time, rng, intensity=intensity)
-    try:
-        for dx, dy, dt in drift:
-            await page.mouse.move(max(0, min(dx, viewport_w)), max(0, min(dy, viewport_h)))
-            await asyncio.sleep(max(0.05, dt))
-    except Exception: await asyncio.sleep(read_time)
-    log["steps"].append(("read_pause", read_time, archetype.cursor_read_style))
 
     try:
         await page.evaluate("window.scrollTo(0, 0)")
         await page.wait_for_timeout(200)
     except Exception: pass
     return log
-
 
 class PlaywrightFlowDriver(Driver):
     def __init__(self, selectors: Optional[dict] = None):
@@ -183,152 +140,181 @@ class PlaywrightFlowDriver(Driver):
         from playwright.async_api import async_playwright
 
         cfg = self.cfg or load_selectors()
-        url = _sel(cfg, "start_url")
         profile = _get_or_create_profile(storage_state_path)
 
-        proxy_server = os.getenv("PROXY_SERVER")
-        proxy_user = os.getenv("PROXY_USER")
-        proxy_pass = os.getenv("PROXY_PASS")
-
-        launch_kwargs = {
-            "headless": HEADLESS,
-            "channel": "chrome",
-            "args": ["--disable-blink-features=AutomationControlled", "--start-maximized"]
-        }
-
-        if proxy_server:
-            if STEALTH_DEBUG: print(f"[stealth] using proxy: {proxy_server}")
-            launch_kwargs["proxy"] = {"server": proxy_server, "username": proxy_user, "password": proxy_pass}
-
         async with async_playwright() as pw:
-            browser = await pw.chromium.launch(**launch_kwargs)
-            ctx_kwargs: dict = {"storage_state": storage_state_path, "no_viewport": True}
-            
-            if profile is not None:
-                try:
-                    ctx_kwargs = apply_profile_to_context_kwargs(profile, ctx_kwargs)
-                    ctx_kwargs["no_viewport"] = True
-                except Exception: pass
-
-            ctx = await browser.new_context(**ctx_kwargs)
+            print("🔗 Connecting to existing Chrome instance...")
+            try:
+                browser = await pw.chromium.connect_over_cdp("http://localhost:9222")
+                ctx = browser.contexts[0]
+            except Exception as e:
+                raise Retryable(f"Could not connect to Chrome. Is it open with --remote-debugging-port=9222? Error: {e}")
+                
             if profile is not None:
                 try: await ctx.add_init_script(build_stealth_script(profile))
-                except Exception as e:
-                    if STEALTH_DEBUG: print(f"[stealth] init script failed: {e}")
+                except Exception: pass
 
+            print("📄 Opening a clean tab to the Flow Dashboard...")
             page = await ctx.new_page()
+            
             try:
-                await page.goto(url, wait_until="domcontentloaded", timeout=60000)
-                print("[stealth] Zooming out to reveal bottom UI...")
+                await page.goto("https://labs.google/fx/tools/flow", wait_until="domcontentloaded", timeout=120000)
+                await page.wait_for_timeout(6000)
+
+                if "accounts.google.com" in page.url:
+                    raise NeedsHuman("Google Session Expired. Please log in manually in the open Chrome window.")
+
                 await page.keyboard.press("Control+-")
                 await page.keyboard.press("Control+-")
                 await page.wait_for_timeout(1000)
 
-                for key, why in (("signed_out_marker", "signed out"), ("verification_marker", "verification page"), ("out_of_credits_marker", "out of credits")):
-                    m = cfg.get(key)
-                    if m and not str(m).startswith("TODO") and await page.locator(m).count():
-                        raise NeedsHuman(why)
-
-                if STEALTH_ENABLED and profile is not None:
-                    try:
-                        vp = ctx_kwargs.get("viewport") or {"width": 1920, "height": 1080}
-                        await _execute_archetype_async(
-                            page, pick_archetype(random.Random()),
-                            viewport_w=vp["width"], viewport_h=vp["height"],
-                            rng=random.Random(), debug=STEALTH_DEBUG,
-                        )
-                    except Exception as e:
-                        if STEALTH_DEBUG: print(f"[stealth] archetype skipped: {e}")
-
-                # ── Click New Project (if on dashboard) ──
-                if "/project/" not in page.url:
-                    print("[stealth] Dashboard detected. Clicking 'New Project'...")
-                    new_proj_sel = cfg.get("new_project_button")
-                    if new_proj_sel:
-                        try:
-                            await page.locator(new_proj_sel).first.click(timeout=5000)
-                            await page.wait_for_timeout(3000) # Wait for project to load
-                        except Exception as e:
-                            print(f"[stealth] Could not click new project: {e}")
-
-                # ── Google Flow Settings Menu ──
-                settings_sel = cfg.get("settings_trigger")
-                if settings_sel and not str(settings_sel).startswith("TODO"):
-                    try:
-                        await page.click(settings_sel, timeout=5000)
-                        await page.wait_for_timeout(1000)
-
-                        img_tab_sel = cfg.get("image_tab")
-                        if img_tab_sel and not str(img_tab_sel).startswith("TODO"):
-                            try: await page.click(img_tab_sel, timeout=2000); await page.wait_for_timeout(500)
-                            except Exception: pass 
-
-                        ratio_sel = (cfg.get("aspect_buttons") or {}).get(job.aspect)
-                        if ratio_sel and not str(ratio_sel).startswith("TODO"):
-                            try: await page.click(ratio_sel, timeout=2000); await page.wait_for_timeout(300)
-                            except Exception: pass
-
-                        x4_sel = cfg.get("x4_button")
-                        if x4_sel and not str(x4_sel).startswith("TODO"):
-                            try: await page.click(x4_sel, timeout=2000)
-                            except Exception: pass
-
-                        await page.keyboard.press("Escape"); await page.wait_for_timeout(500)
-                    except Exception as e:
-                        if STEALTH_DEBUG: print(f"[stealth] settings menu error (ignoring): {e}")
-
-                # ── Attach references ──
-                if job.reference_files:
-                    print(f"[stealth] Attaching {len(job.reference_files)} reference files...")
-                    try:
-                        add_media_btn = cfg.get("add_media_button")
-                        if add_media_btn:
-                            await page.click(add_media_btn)
-                            await page.wait_for_timeout(1000)
-
-                        attach_sel = _sel(cfg, "reference_file_input")
-                        await page.set_input_files(attach_sel, job.reference_files)
-                        
-                        print("[stealth] Waiting for reference images to upload...")
-                        await page.wait_for_function(
-                            '() => document.querySelectorAll(\'img[src^="blob:"\']).length > 0',
-                            timeout=15000
-                        )
+                # Close popups (Claim credits)
+                try:
+                    claim_btn = page.get_by_text("Claim bonus credits").first
+                    if await claim_btn.is_visible(timeout=3000):
+                        print("[stealth] Claim popup detected! Clicking 'Claim bonus credits'...")
+                        await claim_btn.click()
                         await page.wait_for_timeout(2000)
-                        
-                    except Exception as e:
-                        print(f"[stealth] Failed to attach references: {e}")
-                # ── Type Prompt ──
+                    else:
+                        no_thanks = page.get_by_text("No thanks").first
+                        if await no_thanks.is_visible(timeout=1000):
+                            await no_thanks.click()
+                except Exception:
+                    pass
+
+                print("[stealth] Analyzing the current screen...")
+                new_proj_btn = page.get_by_text("New project").first
+                if await new_proj_btn.is_visible(timeout=3000):
+                    print("[stealth] Detected Dashboard. Clicking 'New project'...")
+                    await new_proj_btn.click()
+                    await page.wait_for_timeout(5000) 
+                    print("[stealth] New project loaded.")
+                # --- FIND AND CLICK PROMPT BOX ---
+                print("[stealth] Finding prompt box...")
+                found_box = False
+                locators = [
+                    page.locator("textarea").first,
+                    page.locator("div[contenteditable='true']").first,
+                    page.locator("[placeholder*='create']").first,
+                    page.locator("[placeholder*='What do you']").first,
+                    page.locator("input").first
+                ]
+                for i, locator in enumerate(locators):
+                    try:
+                        # Increased timeout from 3000 to 15000 (15 seconds)
+                        await locator.wait_for(state="visible", timeout=15000)
+                        await locator.click(force=True)
+                        found_box = True
+                        print(f"[stealth] Prompt box found using locator index {i}!")
+                        break
+                    except Exception:
+                        pass
+
+                if not found_box:
+                    # Take a screenshot so we can see exactly what the page looks like if it fails
+                    await page.screenshot(path="debug_prompt_box_failed.png")
+                    raise Retryable("Failed to find the prompt box. Check debug_prompt_box_failed.png")
+
+
+                    
+                # --- TYPE PROMPT ---
                 print("[stealth] Typing prompt...")
-                prompt_sel = _sel(cfg, "prompt_input")
-                await page.click(prompt_sel, timeout=10000)
-                await page.wait_for_timeout(200)
+                await page.wait_for_timeout(500)
                 await page.keyboard.type(job.prompt, delay=random.randint(30, 80))
-                await page.wait_for_timeout(1000)
+                await page.wait_for_timeout(1500)
 
-                # ── Generate ──
                 print("[stealth] Clicking generate...")
-                before = await page.locator(_sel(cfg, "result_image")).count()
-                await page.click(_sel(cfg, "generate_button"))
+                await page.keyboard.press("Enter")
 
-                result = page.locator(_sel(cfg, "result_image"))
-                await page.wait_for_function(
-                    "([sel, n]) => document.querySelectorAll(sel).length > n",
-                    arg=[cfg["result_image"], before], timeout=GENERATION_TIMEOUT_MS,
-                )
-                src = await result.nth(before).get_attribute("src")
-                if not src: raise Retryable("result image has no src")
-                if src.startswith("data:"):
-                    import base64
-                    return base64.b64decode(src.split(",", 1)[1])
-                resp = await ctx.request.get(src)
-                if not resp.ok: raise Retryable(f"could not download result ({resp.status})")
-                return await resp.body()
+                # ==========================================
+                # WAIT FOR IMAGES TO FINISH GENERATING
+                # ==========================================
+                print("[stealth] Waiting for images to fully load (checking for the % indicator)...")
+                
+                image_ready = False
+                for _ in range(60): 
+                    await page.wait_for_timeout(2000)
+                    
+                    has_percentage = await page.evaluate('''() => {
+                        const elements = Array.from(document.querySelectorAll('*'));
+                        for (let el of elements) {
+                            if (el.children.length === 0 && el.textContent.includes('%')) {
+                                const style = window.getComputedStyle(el);
+                                if (style.display !== 'none' && style.visibility !== 'hidden' && el.innerText.includes('%')) {
+                                    return true;
+                                }
+                            }
+                        }
+                        return false;
+                    }''')
+                    
+                    if not has_percentage:
+                        print("[stealth] Image loading finished (no % found).")
+                        image_ready = True
+                        break
+                    else:
+                        print("  -> Images still generating... waiting.")
+                
+                if not image_ready:
+                    print("[stealth] Timeout waiting for images to finish loading. Attempting to download anyway...")
+
+                # ==========================================
+                # CLICK IMAGE AND DOWNLOAD (PLAYWRIGHT NATIVE)
+                # ==========================================
+                print("[stealth] Clicking the top-left image to open the overlay...")
+                try:
+                    first_img = page.locator("img").first
+                    await first_img.click(force=True)
+                    await page.wait_for_timeout(5000) 
+
+                    print("[stealth] Looking for the Download icon in the top right...")
+                    download_btn = page.locator("button[aria-label*='Download'], button:has(svg path[d*='M12 15V3'])").first
+                    await download_btn.wait_for(state="visible", timeout=15000)
+                    
+                    print("[stealth] Clicking Download icon...")
+                    
+                    async with page.expect_download(timeout=120000) as download_info:
+                        await download_btn.click(force=True)
+                        await page.wait_for_timeout(3000)
+                        
+                        if not download_info.is_done():
+                            print("[stealth] First click didn't download, clicking again...")
+                            await download_btn.click(force=True)
+                    
+                    download = await download_info.value
+                    print(f"✅ Download caught by Playwright: {download.suggested_filename}")
+                    
+                    path = await download.path()
+                    print(f"[stealth] File saved by Playwright at: {path}")
+                    
+                    try:
+                        print("📦 Attempting to open as ZIP archive...")
+                        with zipfile.ZipFile(path, 'r') as z:
+                            image_files = [f for f in z.namelist() if f.lower().endswith(('.png', '.jpg', '.jpeg', '.webp'))]
+                            if not image_files:
+                                raise Retryable("ZIP file contained no images.")
+                            first_image_name = image_files[0]
+                            print(f"  -> Extracting {first_image_name} from zip...")
+                            with z.open(first_image_name) as img_file:
+                                return img_file.read()
+                    
+                    except zipfile.BadZipFile:
+                        print("🖼️ File is not a ZIP. Reading directly...")
+                        with open(path, "rb") as f:
+                            return f.read()
+
+                except Exception as e:
+                    print(f"❌ Failed to click and download image: {e}")
+                    await page.screenshot(path="debug_download_failed.png")
+                    raise Retryable("Failed to download the generated image.")
+
 
             except PWTimeout as e:
                 raise Retryable(f"timed out: {str(e)[:120]}")
+                    
             finally:
-                await browser.close()
+                await page.close()
+                await browser.close()  # <--- This completely closes the Chrome window
 
 def aspect_for_size(size: str) -> str:
     m = re.match(r"^(\d+)x(\d+)$", size or "")

@@ -1,73 +1,67 @@
-"""Save a Google login for the pool. YOU sign in; this script never sees or stores your password,
-only the browser's resulting session (cookies) in accounts/<id>.json.
-
-    python -m app.login account1                      # opens a browser window, you sign in, press Enter
-    python -m app.login account2 --url https://...    # start from a different page
-
-Treat accounts/*.json like passwords: they are ignored by git and must not be shared.
-If Google refuses to sign in inside the automated browser window, that is Google's choice: sign in with the
-account in your normal Chrome and export that browser's session instead (see README, "Account login").
-"""
 import argparse
 import os
 import re
-
 from playwright.sync_api import sync_playwright
-
 
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("account_id")
-    ap.add_argument("--url", default=os.getenv("FLOW_LOGIN_URL", "https://accounts.google.com/"))
+    ap.add_argument("--url", default="https://labs.google/fx/tools/flow")
     ap.add_argument("--dir", default=os.getenv("ACCOUNTS_DIR", "./accounts"))
     a = ap.parse_args()
-    
+
     if not re.fullmatch(r"[A-Za-z0-9_-]{1,40}", a.account_id):
         raise SystemExit("account id: letters, digits, - and _ only")
-        
-    os.makedirs(a.dir, exist_ok=True)
-    out = os.path.join(a.dir, f"{a.account_id}.json")
 
-    # Pull proxy settings from environment variables
-    proxy_server = os.getenv("PROXY_SERVER")
-    proxy_user = os.getenv("PROXY_USER")
-    proxy_pass = os.getenv("PROXY_PASS")
+    os.makedirs(a.dir, exist_ok=True)
+    profile_dir = os.path.join(a.dir, f"{a.account_id}_profile")
+
+    proxy_server = "http://45.58.228.230:5902"
+    proxy_user = "oevhgjkl"
+    proxy_pass = "1p8uhgi6aev1"
 
     launch_kwargs = {
         "headless": False,
-        "channel": "chrome",  # Uses your real installed Chrome
-        "args": ["--disable-blink-features=AutomationControlled"]
-    }
-
-    if proxy_server:
-        print(f"🌐 Using Proxy: {proxy_server}")
-        launch_kwargs["proxy"] = {
+        "channel": "chrome",
+        "args": ["--start-maximized"],
+        "no_viewport": True,
+        "ignore_default_args": ["--enable-automation", "--no-sandbox"],
+        # Correct approach: proxy is configured entirely here, no authenticate method needed
+        "proxy": {
             "server": proxy_server,
             "username": proxy_user,
-            "password": proxy_pass
+            "password": proxy_pass,
         }
+    }
 
     with sync_playwright() as pw:
-        # Launch real Chrome with proxy
-        browser = pw.chromium.launch(**launch_kwargs)
-        
-        # Match the viewport we use in the bot to prevent fingerprint changes
-        ctx = browser.new_context(viewport={"width": 1440, "height": 900})
-        page = ctx.new_page()
-        
-        print(f"Opening {a.url}...")
-        page.goto(a.url, wait_until="domcontentloaded", timeout=60000)
-        
-        input(f"\nSign in to the Google account for '{a.account_id}' in the window.\n"
-              f"Open Flow once to accept any prompts (and verify you can generate an image).\n"
-              f"Then press Enter here to save... ")
-              
-        ctx.storage_state(path=out)
-        browser.close()
-        
-    os.chmod(out, 0o600)
-    print("✅ Login saved to", out)
+        print("🚀 Launching browser with Residential Proxy...")
+        browser = pw.chromium.launch_persistent_context(profile_dir, **launch_kwargs)
+        browser.set_default_timeout(60000)
 
+        page = browser.pages[0] if browser.pages else browser.new_page()
+
+        print("🔍 Checking IP address before login...")
+        page.goto("https://ipinfo.io/json", timeout=60000)
+
+        try:
+            ip_info = page.locator("pre").inner_text()
+            print(f"\n--- BROWSER IP ---\n{ip_info}\n------------------\n")
+            if "45.58.228.230" not in ip_info:
+                print("⚠️ WARNING: Proxy may not be active. Chrome might be using local IP.")
+            else:
+                print("✅ SUCCESS: Browser is using the Residential US IP!")
+        except Exception as e:
+            print(f"Could not verify IP: {e}")
+
+        print(f"\n🌐 Navigating to Flow...")
+        page.goto(a.url, wait_until="domcontentloaded", timeout=60000)
+
+        input("\n1. Log into Google in the browser.\n2. Wait until you see the Flow Dashboard.\n3. Press Enter here to save... ")
+
+        browser.close()
+
+    print(f"✅ Persistent Profile saved to {profile_dir}")
 
 if __name__ == "__main__":
     main()

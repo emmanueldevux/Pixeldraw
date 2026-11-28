@@ -67,31 +67,11 @@ async def fetch_reference(ref: str, directory: str, index: int, kind: str = "ref
         u = urlparse(ref)
         if u.scheme not in ("http", "https") or not u.hostname or not _is_public_host(u.hostname):
             raise ValueError("reference URL not allowed")
-        last: Exception | None = None
-        for attempt in range(3):          # a fresh CDN object can take a moment to appear
-            try:
-                async with httpx.AsyncClient(timeout=30, follow_redirects=False) as c:
-                    async with c.stream("GET", ref) as r:
-                        r.raise_for_status()
-                        ct = r.headers.get("content-type", "")
-                        if not ct.startswith("image/"):
-                            raise ValueError("reference URL is not an image")
-                        if int(r.headers.get("content-length") or 0) > MAX_REF_BYTES:
-                            raise ValueError("reference image too large")
-                        buf = bytearray()
-                        async for chunk in r.aiter_bytes():
-                            buf += chunk
-                            if len(buf) > MAX_REF_BYTES:
-                                raise ValueError("reference image too large")
-                data = bytes(buf)
-                break
-            except ValueError:
-                raise
-            except Exception as e:        # network / 404 / 5xx: retry
-                last = e
-                await asyncio.sleep(0.7 * (attempt + 1))
-        else:
-            raise ValueError(f"could not download reference: {last}")
+        async with httpx.AsyncClient(timeout=30, follow_redirects=False) as c:
+            r = await c.get(ref)
+            r.raise_for_status()
+            data = r.content
+        ct = r.headers.get("content-type", "")
         ext = "png" if "png" in ct else "webp" if "webp" in ct else "jpg"
     if len(data) > MAX_REF_BYTES:
         raise ValueError("reference image too large")
