@@ -9,6 +9,7 @@ import { brandRulesText } from "@/lib/billing/usage";
 import type { ImageGenerationRequest, ImageGenerationResponse } from "@/types";
 import type { StyleGuideData } from "@/types";
 import { prepareForFlow } from "@/lib/ai/providers/openai";
+import { persistDataImage } from "@/lib/storage";
 
 export function flowConfigured(): boolean {
   return !!(process.env.FLOW_WORKER_URL && process.env.FLOW_WORKER_TOKEN);
@@ -45,7 +46,11 @@ export async function flowGenerateImage(
   const attachments = [request.productImage, ...(request.attachments || [])]
     .filter((r): r is string => !!r)
     .slice(0, maxAttachments);
-  const reference = prepared.reference;
+  // Send CDN links, not base64: upload each image to R2 and pass the public URL (the worker downloads it).
+  // Falls back to the data URL if R2 isn't configured or the upload fails.
+  const toCdn = (img: string | null) => (img ? persistDataImage(img, "flow-refs") : Promise.resolve(null));
+  const attachmentUrls = await Promise.all(attachments.map((a) => toCdn(a) as Promise<string>));
+  const reference = await toCdn(prepared.reference);
   const rules = brandRulesText();
   const prompt = rules ? `${prepared.prompt}\n\n${rules}` : prepared.prompt;
   console.log("[FLOW] prompt:", prepared.structured ? "structured (same as OpenAI)" : "standard brand prompt",
@@ -55,7 +60,7 @@ export async function flowGenerateImage(
   const res = await fetch(`${base.replace(/\/$/, "")}/generate`, {
     method: "POST",
     headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
-    body: JSON.stringify({ prompt, size: request.size, attachments, reference }),
+    body: JSON.stringify({ prompt, size: request.size, attachments: attachmentUrls, reference }),
     signal: AbortSignal.timeout(Number(process.env.FLOW_WORKER_TIMEOUT_MS || 270_000)),
   });
 
