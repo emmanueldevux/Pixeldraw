@@ -14,7 +14,7 @@ from dataclasses import dataclass, field
 from typing import Optional
 from urllib.parse import urlparse
 
-from .driver import Driver, Job, NeedsHuman, Retryable
+from .driver import Driver, Job, NeedsHuman, Retryable, LAST_DEBUG
 from .pool import AccountPool
 
 MAX_ATTEMPTS = int(os.getenv("JOB_MAX_ATTEMPTS", "3"))
@@ -177,6 +177,13 @@ class JobManager:
             self._retry_or_fail(rec, account_id, str(e))
         except Exception as e:                       # Retryable and anything unexpected
             print(f"❌ job {rec.id} failed on {account_id}: {type(e).__name__}: {e}", flush=True)
+            png = LAST_DEBUG.get("png")
+            if png:
+                LAST_DEBUG["png"] = None
+                try:
+                    print(f"🖼️ screenshot of Flow at the failure: {await self.store.save(png, rec.id + '-debug')}", flush=True)
+                except Exception as se:
+                    print(f"(could not save the failure screenshot: {se})", flush=True)
             self.pool.release_failed(account_id, f"{type(e).__name__}: {e}")
             self._retry_or_fail(rec, account_id, f"{type(e).__name__}: {e}")
         finally:

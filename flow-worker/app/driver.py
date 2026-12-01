@@ -134,6 +134,16 @@ async def _execute_archetype_async(page, archetype, *, viewport_w: int, viewport
     except Exception: pass
     return log
 
+LAST_DEBUG: dict = {"png": None}      # newest failure screenshot; the job runner uploads it and logs the link
+
+
+async def keep_debug(page) -> None:
+    try:
+        LAST_DEBUG["png"] = await page.screenshot()
+    except Exception:
+        pass
+
+
 FLOW_ASPECTS = {"16:9": 16 / 9, "4:3": 4 / 3, "1:1": 1.0, "3:4": 3 / 4, "9:16": 9 / 16}
 
 
@@ -350,6 +360,7 @@ class PlaywrightFlowDriver(Driver):
                             except Exception:
                                 await page.keyboard.press("Escape")
                     if not uploaded:
+                        await keep_debug(page)
                         await page.screenshot(path="debug_upload_failed.png")
                         raise Retryable("Could not add the reference images in Flow. Check debug_upload_failed.png")
                     await page.wait_for_timeout(8000)   # let the thumbnails finish uploading
@@ -378,28 +389,20 @@ class PlaywrightFlowDriver(Driver):
 
                 typed_len = await _box_len()
                 submitted = False
-                send_selectors = (
-                    "button[aria-label*='Create' i]", "button[aria-label*='Generate' i]",
-                    "button[aria-label*='Send' i]", "button[aria-label*='Submit' i]",
-                    "button:has-text('arrow_forward')", "button:has-text('Create')",
-                )
-                # try the send button first, then Enter, then Ctrl+Enter; confirm the prompt left the box each time
-                for attempt in ("button", "enter", "ctrl_enter"):
+                # Enter first (it has worked on every earlier run), then Ctrl+Enter, then the send button by exact name
+                for attempt in ("enter", "ctrl_enter", "button"):
                     try:
-                        if attempt == "button":
-                            for sel in send_selectors:
-                                btn = page.locator(sel).last
-                                if await btn.is_visible(timeout=1000):
-                                    await btn.click(force=True)
-                                    break
-                            else:
-                                continue
-                        elif attempt == "enter":
+                        if attempt == "enter":
                             await box.click(force=True)
                             await page.keyboard.press("Enter")
-                        else:
+                        elif attempt == "ctrl_enter":
                             await box.click(force=True)
                             await page.keyboard.press("Control+Enter")
+                        else:
+                            btn = page.get_by_role("button", name=re.compile(r"^\s*(create|generate|send|submit)\s*$", re.I)).last
+                            if not await btn.is_visible(timeout=1000):
+                                continue
+                            await btn.click(force=True)
                     except Exception:
                         continue
                     await page.wait_for_timeout(4000)
@@ -408,6 +411,7 @@ class PlaywrightFlowDriver(Driver):
                         print(f"[stealth] Submitted using: {attempt}")
                         break
                 if not submitted:
+                    await keep_debug(page)
                     await page.screenshot(path="debug_submit_failed.png")
                     raise Retryable("The prompt stayed in the box; could not submit it. Check debug_submit_failed.png")
 
@@ -433,6 +437,7 @@ class PlaywrightFlowDriver(Driver):
                         break
                     await page.wait_for_timeout(2000)
                 if not started:
+                    await keep_debug(page)
                     await page.screenshot(path="debug_not_started.png")
                     raise Retryable("Flow never started generating. Check debug_not_started.png")
                 for _ in range(max(1, GENERATION_TIMEOUT_MS // 2000)):
