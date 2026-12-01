@@ -341,7 +341,7 @@ function AIStudioPageInner() {
   // Clarifying questions popup (asked only when a carousel request is unclear)
   const [slideshowAsk, setSlideshowAsk] = useState<string | null>(null);
   const [clarify, setClarify] = useState<{ questions: ClarifyQuestion[]; onSubmit: (a: Record<string, string>) => void } | null>(null);
-  const [imageModel, setImageModel] = useState<string>("openai");
+  const [imageModel, setImageModel] = useState<string>("nanobanana");
   // Scroll the chat panel itself (never the whole page) so new messages
   // don't bump the header/layout.
   const scrollRef = useRef<HTMLDivElement>(null);

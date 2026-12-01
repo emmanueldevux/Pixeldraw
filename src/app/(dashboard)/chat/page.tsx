@@ -26,6 +26,7 @@ interface ChatMsg {
   id: string;
   role: "user" | "assistant";
   content: string;
+  raw?: string; // the full AI reply (incl. the image prompt); sent back to the API as history, never shown
   imageUrl?: string | null;
   ref?: string | null; // the photo attached to a user message
   refMode?: "product" | "reference";
@@ -36,6 +37,43 @@ interface TemplateRef {
   id: string;
   name: string;
   publicUrl: string;
+}
+
+// The AI reply carries the engineered image prompt in a ```prompt block. It drives the image but is not for the user.
+function displayText(content: string | null | undefined): string {
+  return (content || "")
+    .replace(/```prompt[\s\S]*?```/g, "")
+    .replace(/```prompt[\s\S]*$/g, "") // an unclosed block
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+}
+
+// Short, vague, upbeat progress lines shown while the image is being made.
+const PROGRESS_LINES = [
+  "Reading your idea…",
+  "Finding the angle that makes people stop scrolling…",
+  "Sketching the layout…",
+  "Picking colors that feel like your brand…",
+  "Choosing the type and the mood…",
+  "Setting up the scene…",
+  "Playing with light and depth…",
+  "Bringing it all together…",
+  "Adding the finishing touches…",
+  "Almost there, polishing the details…",
+];
+
+function DesignProgress() {
+  const [i, setI] = useState(0);
+  useEffect(() => {
+    const id = setInterval(() => setI((n) => Math.min(n + 1, PROGRESS_LINES.length - 1)), 5500);
+    return () => clearInterval(id);
+  }, []);
+  return (
+    <div className="flex items-center gap-2 text-sm text-gray-500 mt-1.5">
+      <Loader2 size={15} className="animate-spin shrink-0" />
+      <span key={i} className="animate-pulse">{PROGRESS_LINES[i]}</span>
+    </div>
+  );
 }
 
 function download(url: string, name: string) {
@@ -150,7 +188,7 @@ export default function FreeChatPage() {
   const [input, setInput] = useState("");
   const [attachedImage, setAttachedImage] = useState<string | null>(null);
   const [attachedMode, setAttachedMode] = useState<"product" | "reference">("product");
-  const [imageModel, setImageModel] = useState<string>("openai");
+  const [imageModel, setImageModel] = useState<string>("nanobanana");
   const [loading, setLoading] = useState(false);
   const [templates, setTemplates] = useState<TemplateRef[]>([]);
   const uploadRef = useRef<HTMLInputElement>(null);
@@ -209,7 +247,7 @@ export default function FreeChatPage() {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          messages: [...messages, userMsg].map((m) => ({ role: m.role, content: m.content })),
+          messages: [...messages, userMsg].map((m) => ({ role: m.role, content: m.raw ?? m.content })),
           platform: "instagram_post",
           brandName: "Free Chat",
           freeChat: true,
@@ -256,7 +294,8 @@ export default function FreeChatPage() {
         p.filter((m) => m.id !== "loading").concat({
           id: Date.now() + "-a",
           role: "assistant",
-          content: data.content || "Here's what I made.",
+          content: displayText(data.content) || "Here's what I made.",
+          raw: data.content || undefined,
           imageUrl,
         })
       );
@@ -374,9 +413,7 @@ export default function FreeChatPage() {
                 </div>
                 <div className="min-w-0 flex-1">
                   {m.isLoading ? (
-                    <div className="flex items-center gap-2 text-sm text-gray-400 mt-1.5">
-                      <Loader2 size={15} className="animate-spin" /> Creating…
-                    </div>
+                    <DesignProgress />
                   ) : (
                     <>
                       {m.content && <p className="text-[15px] leading-relaxed text-zinc-900 mb-2">{m.content}</p>}
