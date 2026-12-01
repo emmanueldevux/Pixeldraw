@@ -272,7 +272,48 @@ class PlaywrightFlowDriver(Driver):
                 await page.wait_for_timeout(1500)
 
                 print("[stealth] Clicking generate...")
-                await page.keyboard.press("Enter")
+                box = page.locator("div[contenteditable='true']").first
+
+                async def _box_len() -> int:
+                    try:
+                        return len((await box.inner_text()).strip())
+                    except Exception:
+                        return 0
+
+                typed_len = await _box_len()
+                submitted = False
+                send_selectors = (
+                    "button[aria-label*='Create' i]", "button[aria-label*='Generate' i]",
+                    "button[aria-label*='Send' i]", "button[aria-label*='Submit' i]",
+                    "button:has-text('arrow_forward')", "button:has-text('Create')",
+                )
+                # try the send button first, then Enter, then Ctrl+Enter; confirm the prompt left the box each time
+                for attempt in ("button", "enter", "ctrl_enter"):
+                    try:
+                        if attempt == "button":
+                            for sel in send_selectors:
+                                btn = page.locator(sel).last
+                                if await btn.is_visible(timeout=1000):
+                                    await btn.click(force=True)
+                                    break
+                            else:
+                                continue
+                        elif attempt == "enter":
+                            await box.click(force=True)
+                            await page.keyboard.press("Enter")
+                        else:
+                            await box.click(force=True)
+                            await page.keyboard.press("Control+Enter")
+                    except Exception:
+                        continue
+                    await page.wait_for_timeout(4000)
+                    if typed_len == 0 or await _box_len() < max(10, typed_len // 2):
+                        submitted = True
+                        print(f"[stealth] Submitted using: {attempt}")
+                        break
+                if not submitted:
+                    await page.screenshot(path="debug_submit_failed.png")
+                    raise Retryable("The prompt stayed in the box; could not submit it. Check debug_submit_failed.png")
 
                 # ==========================================
                 # WAIT FOR IMAGES TO FINISH GENERATING
@@ -280,6 +321,24 @@ class PlaywrightFlowDriver(Driver):
                 print("[stealth] Waiting for images to fully load (checking for the % indicator)...")
                 
                 image_ready = False
+                _pct_js = '''() => {
+                    for (const el of document.querySelectorAll('*')) {
+                        if (el.children.length === 0 && el.textContent.includes('%')) {
+                            const st = window.getComputedStyle(el);
+                            if (st.display !== 'none' && st.visibility !== 'hidden') return true;
+                        }
+                    }
+                    return false;
+                }'''
+                started = False
+                for _ in range(30):                      # up to 60 s for Flow to start
+                    if await page.evaluate(_pct_js):
+                        started = True
+                        break
+                    await page.wait_for_timeout(2000)
+                if not started:
+                    await page.screenshot(path="debug_not_started.png")
+                    raise Retryable("Flow never started generating. Check debug_not_started.png")
                 for _ in range(max(1, GENERATION_TIMEOUT_MS // 2000)):
                     await page.wait_for_timeout(2000)
                     
