@@ -220,6 +220,49 @@ class PlaywrightFlowDriver(Driver):
 
 
                     
+                # --- UPLOAD IMAGES (attachments first, then the single style reference) ---
+                files = [f for f in (job.reference_files or []) if f and os.path.exists(f)]
+                if files:
+                    print(f"[stealth] Adding {len(files)} image(s) to the prompt...")
+                    uploaded = False
+                    try:
+                        # 1) a file input already on the page
+                        inp = page.locator("input[type='file']").first
+                        if await inp.count() > 0:
+                            await inp.set_input_files(files)
+                            uploaded = True
+                    except Exception:
+                        uploaded = False
+                    if not uploaded:
+                        # 2) click the add-image control, then pick files in the chooser
+                        for sel in ("button[aria-label*='Add' i]", "button[aria-label*='Upload' i]",
+                                    "button:has-text('add_2')", "button:has-text('Add')"):
+                            try:
+                                btn = page.locator(sel).first
+                                if not await btn.is_visible(timeout=1500):
+                                    continue
+                                await btn.click(force=True)
+                                await page.wait_for_timeout(1000)
+                                up = page.get_by_text(re.compile(r"upload", re.I)).first
+                                async with page.expect_file_chooser(timeout=8000) as fc:
+                                    if await up.is_visible(timeout=1500):
+                                        await up.click(force=True)
+                                chooser = await fc.value
+                                await chooser.set_files(files)
+                                uploaded = True
+                                break
+                            except Exception:
+                                await page.keyboard.press("Escape")
+                    if not uploaded:
+                        await page.screenshot(path="debug_upload_failed.png")
+                        raise Retryable("Could not add the reference images in Flow. Check debug_upload_failed.png")
+                    await page.wait_for_timeout(8000)   # let the thumbnails finish uploading
+                    # focus the prompt box again before typing
+                    try:
+                        await page.locator("div[contenteditable='true']").first.click(force=True)
+                    except Exception:
+                        pass
+
                 # --- TYPE PROMPT ---
                 print("[stealth] Typing prompt...")
                 await page.wait_for_timeout(500)
