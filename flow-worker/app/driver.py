@@ -323,7 +323,7 @@ class PlaywrightFlowDriver(Driver):
                 image_ready = False
                 _pct_js = '''() => {
                     for (const el of document.querySelectorAll('*')) {
-                        if (el.children.length === 0 && el.textContent.includes('%')) {
+                        if (el.children.length === 0 && /^\\s*\\d{1,3}\\s*%\\s*$/.test(el.textContent)) {
                             const st = window.getComputedStyle(el);
                             if (st.display !== 'none' && st.visibility !== 'hidden') return true;
                         }
@@ -345,9 +345,9 @@ class PlaywrightFlowDriver(Driver):
                     has_percentage = await page.evaluate('''() => {
                         const elements = Array.from(document.querySelectorAll('*'));
                         for (let el of elements) {
-                            if (el.children.length === 0 && el.textContent.includes('%')) {
+                            if (el.children.length === 0 && /^\\s*\\d{1,3}\\s*%\\s*$/.test(el.textContent)) {
                                 const style = window.getComputedStyle(el);
-                                if (style.display !== 'none' && style.visibility !== 'hidden' && el.innerText.includes('%')) {
+                                if (style.display !== 'none' && style.visibility !== 'hidden') {
                                     return true;
                                 }
                             }
