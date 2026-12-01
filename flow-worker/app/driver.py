@@ -134,57 +134,51 @@ async def _execute_archetype_async(page, archetype, *, viewport_w: int, viewport
     except Exception: pass
     return log
 
-async def ensure_image_mode(page) -> None:
-    """Flow remembers its last mode (Image / Video) per account. Make sure it is on Image before we type.
-    Best effort and never fatal: it logs what it sees so a miss can be fixed from the logs."""
+FLOW_ASPECTS = {"16:9": 16 / 9, "4:3": 4 / 3, "1:1": 1.0, "3:4": 3 / 4, "9:16": 9 / 16}
+
+
+def flow_aspect(aspect: str) -> str:
+    """Flow offers 16:9, 4:3, 1:1, 3:4 and 9:16. Map any request (4:5, 2:3 ...) to the nearest one."""
+    m = re.match(r"^(\d+(?:\.\d+)?):(\d+(?:\.\d+)?)$", aspect or "")
+    if not m:
+        return "1:1"
+    r = float(m.group(1)) / float(m.group(2))
+    return min(FLOW_ASPECTS, key=lambda k: abs(FLOW_ASPECTS[k] - r))
+
+
+async def apply_flow_settings(page, aspect: str) -> None:
+    """Flow remembers its last settings per account (mode, aspect, count). Set them for every job:
+    Image mode, the requested aspect ratio, one image. Best effort: a miss is logged, never fatal."""
+    want = flow_aspect(aspect)
     try:
-        vh = await page.evaluate("window.innerHeight")
-        items = page.locator("button, [role='tab'], [role='button'], [role='menuitem'], [role='option'], [role='radio']")
-        seen: list[tuple[str, float, float, float]] = []
-        for i in range(min(await items.count(), 80)):
-            el = items.nth(i)
+        # the settings chip in the prompt bar looks like "Nano Banana Pro [] x1"
+        chip = page.get_by_role("button").filter(has_text=re.compile(r"x[1-4]\s*$")).last
+        await chip.click(force=True, timeout=5000)
+        await page.wait_for_timeout(800)
+
+        async def pick(text: str) -> bool:
             try:
-                if not await el.is_visible():
-                    continue
-                label = " ".join(((await el.inner_text()) or (await el.get_attribute("aria-label")) or "").split())
-                box = await el.bounding_box()
-                if label and box and box["y"] > vh * 0.45:      # the prompt bar lives in the lower half
-                    seen.append((label[:40], box["x"], box["y"], box["width"]))
+                # buttons / tabs whose whole label is exactly `text` (the prompt-bar chip also says "x1", but with more text)
+                el = page.locator("button, [role='tab']").filter(has_text=re.compile(rf"^\s*{re.escape(text)}\s*$")).last
+                await el.click(force=True, timeout=3000)
+                await page.wait_for_timeout(400)
+                return True
             except Exception:
-                continue
-        print(f"[stealth] Prompt-bar controls: {[x[0] for x in seen]}")
+                return False
 
-        async def click_label(rx: str) -> bool:
-            for label, x, y, w in seen:
-                if re.search(rx, label, re.I):
-                    el = page.get_by_text(label, exact=False).last
-                    await el.click(force=True)
-                    await page.wait_for_timeout(800)
-                    print(f"[stealth] Clicked '{label}'")
-                    return True
-            return False
-
-        mode_chip = next((l for l, *_ in seen if re.search(r"\b(video|veo|frames|ingredients)\b", l, re.I)), None)
-        if mode_chip:
-            print(f"[stealth] Flow looks to be in video mode ('{mode_chip}'); switching to Image...")
-            await click_label(r"\b(video|veo|frames|ingredients)\b")      # open the mode menu / chip
-            refreshed = page.get_by_text(re.compile(r"^\s*(create\s+)?images?\s*$", re.I)).first
-            if await refreshed.is_visible(timeout=2000):
-                await refreshed.click(force=True)
-                await page.wait_for_timeout(800)
-                print("[stealth] Selected Image mode.")
-            else:
-                print("[stealth] Could not find an 'Image' option after opening the menu.")
-                await page.keyboard.press("Escape")
-        else:
-            image_tab = page.get_by_role("tab", name=re.compile(r"^\s*(create\s+)?images?\s*$", re.I)).first
-            if await image_tab.is_visible(timeout=1000):
-                await image_tab.click(force=True)
-                await page.wait_for_timeout(500)
-                print("[stealth] Selected the Image tab.")
-        await page.screenshot(path="debug_mode.png")
+        ok_mode = await pick("Image")
+        ok_aspect = await pick(want)
+        ok_count = await pick("x1")
+        print(f"[stealth] Flow settings: image={ok_mode} aspect={want}:{ok_aspect} count=x1:{ok_count}")
+        await page.keyboard.press("Escape")
+        await page.wait_for_timeout(500)
+        await page.screenshot(path="debug_settings.png")
     except Exception as e:
-        print(f"[stealth] Mode check skipped: {type(e).__name__}: {e}")
+        print(f"[stealth] Flow settings step skipped: {type(e).__name__}: {e}")
+        try:
+            await page.keyboard.press("Escape")
+        except Exception:
+            pass
 
 
 class PlaywrightFlowDriver(Driver):
@@ -273,7 +267,7 @@ class PlaywrightFlowDriver(Driver):
 
 
                     
-                await ensure_image_mode(page)
+                await apply_flow_settings(page, job.aspect)
 
                 # --- UPLOAD IMAGES (attachments first, then the single style reference) ---
                 files = [f for f in (job.reference_files or []) if f and os.path.exists(f)]
