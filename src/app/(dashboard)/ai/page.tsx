@@ -75,6 +75,43 @@ interface Props {
 
 type Panel = null | "edit" | "comment";
 
+// The AI reply carries the engineered image prompt in a ```prompt block. It drives the image but is not for the user.
+function displayText(content: string | null | undefined): string {
+  return (content || "")
+    .replace(/```prompt[\s\S]*?```/g, "")
+    .replace(/```prompt[\s\S]*$/g, "") // an unclosed block
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+}
+
+// Short, vague, upbeat progress lines shown while the work is being made.
+const PROGRESS_LINES = [
+  "Reading your idea…",
+  "Finding the angle that makes people stop scrolling…",
+  "Sketching the layout…",
+  "Picking colors that feel like your brand…",
+  "Choosing the type and the mood…",
+  "Setting up the scene…",
+  "Playing with light and depth…",
+  "Bringing it all together…",
+  "Adding the finishing touches…",
+  "Almost there, polishing the details…",
+];
+
+function DesignProgress() {
+  const [i, setI] = useState(0);
+  useEffect(() => {
+    const id = setInterval(() => setI((n) => Math.min(n + 1, PROGRESS_LINES.length - 1)), 5500);
+    return () => clearInterval(id);
+  }, []);
+  return (
+    <div className="flex items-center gap-2 text-[15px] text-zinc-500 px-1">
+      <div className="w-4 h-4 border-2 border-gray-300 border-t-gray-600 rounded-full animate-spin shrink-0" />
+      <span key={i} className="animate-pulse">{PROGRESS_LINES[i]}</span>
+    </div>
+  );
+}
+
 const PILL = "flex items-center gap-1.5 h-9 px-3.5 rounded-full text-[13px] font-medium transition-colors";
 
 function download(url: string, name: string) {
@@ -308,7 +345,7 @@ function ChatMediaCard({ text, imageUrl, slides, logo, aspect, downloadName = "u
 }
 
 // Chat message that may carry a logo overlay for its image
-type StudioMessage = ChatMessage & { logo?: CanvasLogoData | null; generationId?: string | null };
+type StudioMessage = ChatMessage & { logo?: CanvasLogoData | null; generationId?: string | null; raw?: string };
 
 const TIKTOK_CTA_TEXT: Record<TikTokCtaGoal, string | undefined> = {
   save: "Save this for your next check.",
@@ -489,7 +526,7 @@ function AIStudioPageInner() {
         body: JSON.stringify({
           messages: [...messages, userMessage].map((m) => ({
             role: m.role,
-            content: m.content,
+            content: m.raw ?? m.content,
           })),
           platform: selectedPlatform,
           brandId: selectedChannel.brand.id,
@@ -523,7 +560,8 @@ function AIStudioPageInner() {
       const assistantMessage: StudioMessage = {
         id: Date.now().toString() + "-ai",
         role: "assistant",
-        content: data.content || "Sorry, something went wrong.",
+        content: displayText(data.content) || (data.imageUrl ? "Here's what I made." : data.content ? "" : "Sorry, something went wrong."),
+        raw: data.content || undefined,
         imageUrl: data.imageUrl || null,
         logo: data.logo || null,
         generationId: data.generationId || null,
@@ -538,6 +576,7 @@ function AIStudioPageInner() {
 
       const prompt = extractImagePrompt(data.content);
       if (prompt && !data.imageUrl) {
+        setMessages((prev) => prev.concat({ id: "gen-loading", role: "assistant", content: "", createdAt: new Date(), isLoading: true }));
         handleGenerateImage(prompt);
       }
     } catch {
@@ -593,6 +632,8 @@ function AIStudioPageInner() {
       }
     } catch (err) {
       console.error("Image generation failed:", err);
+    } finally {
+      setMessages((prev) => prev.filter((m) => m.id !== "gen-loading"));
     }
   };
 
@@ -1033,10 +1074,7 @@ function AIStudioPageInner() {
                   // ---- assistant loading ----
                   if (msg.isLoading) {
                     return (
-                      <div key={msg.id} className="flex items-center gap-2 text-[15px] text-zinc-500 px-1">
-                        <div className="w-4 h-4 border-2 border-gray-300 border-t-gray-600 rounded-full animate-spin" />
-                        {msg.content || "Thinking..."}
-                      </div>
+                      <DesignProgress key={msg.id} />
                     );
                   }
                   // ---- assistant with media: card + action bar ----
@@ -1067,6 +1105,7 @@ function AIStudioPageInner() {
                     );
                   }
                   // ---- assistant text: plain, no bubble ----
+                  if (!msg.content) return null;
                   return (
                     <p key={msg.id} className="text-[15px] leading-relaxed text-zinc-900 whitespace-pre-wrap px-1">
                       {msg.content}
