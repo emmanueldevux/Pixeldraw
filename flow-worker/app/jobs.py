@@ -176,6 +176,7 @@ class JobManager:
             self.pool.release_failed(account_id, str(e), needs_human=True)
             self._retry_or_fail(rec, account_id, str(e))
         except Exception as e:                       # Retryable and anything unexpected
+            print(f"❌ job {rec.id} failed on {account_id}: {type(e).__name__}: {e}", flush=True)
             self.pool.release_failed(account_id, f"{type(e).__name__}: {e}")
             self._retry_or_fail(rec, account_id, f"{type(e).__name__}: {e}")
         finally:

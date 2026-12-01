@@ -147,51 +147,78 @@ def flow_aspect(aspect: str) -> str:
 
 
 async def apply_flow_settings(page, aspect: str) -> None:
-    """Flow remembers its last settings per account (mode, aspect, count). Set them for every job:
-    Image mode, the requested aspect ratio, one image. Best effort: a miss is logged, never fatal."""
+    """Flow remembers its last settings per account (mode, model, aspect, count). Set them for every job:
+    Image mode, Nano Banana Pro, the requested aspect ratio, one image. Best effort: a miss is logged, never fatal.
+    Controls are found by their visible label (they are not all <button>s), and the panel is closed before we type."""
     want = flow_aspect(aspect)
-    try:
-        # the settings chip in the prompt bar looks like "Nano Banana Pro [] x1"
-        chip = page.get_by_role("button").filter(has_text=re.compile(r"x[1-4]\s*$")).last
-        await chip.click(force=True, timeout=5000)
-        await page.wait_for_timeout(800)
+    want_model = os.getenv("FLOW_MODEL", "Nano Banana Pro").strip()
 
-        async def pick(text: str) -> bool:
+    async def visible_matches(rx):
+        loc = page.get_by_text(rx)
+        out = []
+        for i in range(min(await loc.count(), 12)):
+            el = loc.nth(i)
             try:
-                # buttons / tabs whose whole label is exactly `text` (the prompt-bar chip also says "x1", but with more text)
-                el = page.locator("button, [role='tab']").filter(has_text=re.compile(rf"^\s*{re.escape(text)}\s*$")).last
-                await el.click(force=True, timeout=3000)
-                await page.wait_for_timeout(400)
-                return True
+                if await el.is_visible():
+                    box = await el.bounding_box()
+                    if box:
+                        out.append((box["y"], el))
             except Exception:
-                return False
+                continue
+        return sorted(out, key=lambda t: t[0])          # topmost first: the panel sits above the prompt-bar chip
 
-        ok_mode = await pick("Image")
+    async def panel_open() -> bool:
+        return bool(await visible_matches(re.compile(r"Generating will use", re.I)))
 
-        # model: the dropdown in the open panel (the prompt-bar chip also says "Nano Banana", but ends with "x1")
-        want_model = os.getenv("FLOW_MODEL", "Nano Banana Pro").strip()
-        ok_model = False
+    async def click_top(rx) -> bool:
         try:
-            dd = page.locator("button, [role='combobox']").filter(
-                has_text=re.compile(r"^(?!.*x[1-4]\s*$).*Nano Banana", re.S | re.I)).last
-            current = " ".join((await dd.inner_text()).split())
+            found = await visible_matches(rx)
+            if not found:
+                return False
+            await found[0][1].click(force=True, timeout=3000)
+            await page.wait_for_timeout(500)
+            return True
+        except Exception:
+            return False
+
+    try:
+        # open the panel from the prompt-bar chip ("Nano Banana Pro [] x1"); it is the lowest "x1" on the page
+        if not await panel_open():
+            chips = await visible_matches(re.compile(r"^\s*x[1-4]\s*$"))
+            if chips:
+                await chips[-1][1].click(force=True, timeout=3000)
+                await page.wait_for_timeout(800)
+        if not await panel_open():
+            print("[stealth] Flow settings: the panel did not open; leaving Flow's settings as they are.")
+            return
+
+        ok_mode = await click_top(re.compile(r"^\s*Image\s*$"))
+        ok_aspect = await click_top(re.compile(rf"^\s*{re.escape(want)}\s*$"))
+
+        ok_model = False
+        models = await visible_matches(re.compile(r"Nano Banana|Imagen", re.I))
+        if models:                                          # topmost = the dropdown in the panel, not the prompt-bar chip
+            current = " ".join((await models[0][1].inner_text()).split())
             if current.lower().endswith(want_model.lower()):
                 ok_model = True
             else:
-                await dd.click(force=True, timeout=3000)
+                await models[0][1].click(force=True, timeout=3000)
                 await page.wait_for_timeout(600)
-                opt = page.get_by_text(re.compile(rf"^\W*{re.escape(want_model)}\s*$", re.I)).last
-                await opt.click(force=True, timeout=3000)
-                await page.wait_for_timeout(600)
-                ok_model = True
-        except Exception as e:
-            print(f"[stealth] Could not set the model: {type(e).__name__}")
+                ok_model = await click_top(re.compile(rf"^\W*{re.escape(want_model)}\s*$", re.I))
 
-        ok_aspect = await pick(want)
-        ok_count = await pick("x1")
+        ok_count = await click_top(re.compile(r"^\s*x1\s*$"))
         print(f"[stealth] Flow settings: image={ok_mode} model={want_model}:{ok_model} aspect={want}:{ok_aspect} count=x1:{ok_count}")
-        await page.keyboard.press("Escape")
-        await page.wait_for_timeout(500)
+
+        # close the panel and make sure it is closed, or Enter will not submit the prompt
+        for _ in range(3):
+            await page.keyboard.press("Escape")
+            await page.wait_for_timeout(500)
+            if not await panel_open():
+                break
+        if await panel_open():
+            await page.mouse.click(40, 40)                 # click empty space, away from the panel
+            await page.wait_for_timeout(500)
+        print(f"[stealth] Settings panel closed: {not await panel_open()}")
         await page.screenshot(path="debug_settings.png")
     except Exception as e:
         print(f"[stealth] Flow settings step skipped: {type(e).__name__}: {e}")
