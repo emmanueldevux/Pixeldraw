@@ -134,6 +134,59 @@ async def _execute_archetype_async(page, archetype, *, viewport_w: int, viewport
     except Exception: pass
     return log
 
+async def ensure_image_mode(page) -> None:
+    """Flow remembers its last mode (Image / Video) per account. Make sure it is on Image before we type.
+    Best effort and never fatal: it logs what it sees so a miss can be fixed from the logs."""
+    try:
+        vh = await page.evaluate("window.innerHeight")
+        items = page.locator("button, [role='tab'], [role='button'], [role='menuitem'], [role='option'], [role='radio']")
+        seen: list[tuple[str, float, float, float]] = []
+        for i in range(min(await items.count(), 80)):
+            el = items.nth(i)
+            try:
+                if not await el.is_visible():
+                    continue
+                label = " ".join(((await el.inner_text()) or (await el.get_attribute("aria-label")) or "").split())
+                box = await el.bounding_box()
+                if label and box and box["y"] > vh * 0.45:      # the prompt bar lives in the lower half
+                    seen.append((label[:40], box["x"], box["y"], box["width"]))
+            except Exception:
+                continue
+        print(f"[stealth] Prompt-bar controls: {[x[0] for x in seen]}")
+
+        async def click_label(rx: str) -> bool:
+            for label, x, y, w in seen:
+                if re.search(rx, label, re.I):
+                    el = page.get_by_text(label, exact=False).last
+                    await el.click(force=True)
+                    await page.wait_for_timeout(800)
+                    print(f"[stealth] Clicked '{label}'")
+                    return True
+            return False
+
+        mode_chip = next((l for l, *_ in seen if re.search(r"\b(video|veo|frames|ingredients)\b", l, re.I)), None)
+        if mode_chip:
+            print(f"[stealth] Flow looks to be in video mode ('{mode_chip}'); switching to Image...")
+            await click_label(r"\b(video|veo|frames|ingredients)\b")      # open the mode menu / chip
+            refreshed = page.get_by_text(re.compile(r"^\s*(create\s+)?images?\s*$", re.I)).first
+            if await refreshed.is_visible(timeout=2000):
+                await refreshed.click(force=True)
+                await page.wait_for_timeout(800)
+                print("[stealth] Selected Image mode.")
+            else:
+                print("[stealth] Could not find an 'Image' option after opening the menu.")
+                await page.keyboard.press("Escape")
+        else:
+            image_tab = page.get_by_role("tab", name=re.compile(r"^\s*(create\s+)?images?\s*$", re.I)).first
+            if await image_tab.is_visible(timeout=1000):
+                await image_tab.click(force=True)
+                await page.wait_for_timeout(500)
+                print("[stealth] Selected the Image tab.")
+        await page.screenshot(path="debug_mode.png")
+    except Exception as e:
+        print(f"[stealth] Mode check skipped: {type(e).__name__}: {e}")
+
+
 class PlaywrightFlowDriver(Driver):
     def __init__(self, selectors: Optional[dict] = None):
         self.cfg = selectors
@@ -220,6 +273,8 @@ class PlaywrightFlowDriver(Driver):
 
 
                     
+                await ensure_image_mode(page)
+
                 # --- UPLOAD IMAGES (attachments first, then the single style reference) ---
                 files = [f for f in (job.reference_files or []) if f and os.path.exists(f)]
                 if files:
@@ -411,7 +466,7 @@ class PlaywrightFlowDriver(Driver):
                                 if _is_image(data):
                                     print(f"  -> Extracting {name} from zip...")
                                     return data
-                            raise Retryable(f"ZIP had no image files (contents: {names[:8]}).")
+                            raise Retryable(f"ZIP had no image files (contents: {names[:8]}). If these are .mp4 files Flow is in Video mode.")
 
                     except zipfile.BadZipFile:
                         print("🖼️ File is not a ZIP. Reading directly...")
