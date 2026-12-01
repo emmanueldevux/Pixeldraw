@@ -12,13 +12,16 @@ import { v4 as uuid } from "uuid";
 
 // ==================== R2 Client ====================
 
+// Env values pasted into dashboards often carry a trailing space or newline, which breaks R2's signature check.
+const env = (name: string) => (process.env[name] || "").trim();
+
 function getR2Client(): S3Client {
   return new S3Client({
     region: "auto",
-    endpoint: `https://${process.env.R2_ACCOUNT_ID}.r2.cloudflarestorage.com`,
+    endpoint: `https://${env("R2_ACCOUNT_ID")}.r2.cloudflarestorage.com`,
     credentials: {
-      accessKeyId: process.env.R2_ACCESS_KEY_ID!,
-      secretAccessKey: process.env.R2_SECRET_ACCESS_KEY!,
+      accessKeyId: env("R2_ACCESS_KEY_ID"),
+      secretAccessKey: env("R2_SECRET_ACCESS_KEY"),
     },
   });
 }
@@ -35,7 +38,7 @@ export async function uploadImage(
 
   await client.send(
     new PutObjectCommand({
-      Bucket: process.env.R2_BUCKET_NAME!,
+      Bucket: env("R2_BUCKET_NAME"),
       Key: key,
       Body: imageBuffer,
       ContentType: contentType,
@@ -43,7 +46,7 @@ export async function uploadImage(
   );
 
   // Return the public URL
-  const publicUrl = process.env.R2_PUBLIC_URL;
+  const publicUrl = env("R2_PUBLIC_URL");
   return `${publicUrl}/${key}`;
 }
 
@@ -67,7 +70,7 @@ export async function deleteImage(key: string): Promise<void> {
 
   await client.send(
     new DeleteObjectCommand({
-      Bucket: process.env.R2_BUCKET_NAME!,
+      Bucket: env("R2_BUCKET_NAME"),
       Key: key,
     })
   );

@@ -408,7 +408,8 @@ async function handlePOST(request: Request) {
             }
           }
         }
-        if (refs.length === 0 && !packImage && !inventFormat) {
+        const nanoSelected = (imageProvider || process.env.IMAGE_PROVIDER) === "nanobanana"; // Nano Banana: a random template is not a useful style reference
+        if (refs.length === 0 && !packImage && !inventFormat && !nanoSelected) {
           const template = await getRandomTemplateAsBase64();
           if (template) {
             refs = [template];

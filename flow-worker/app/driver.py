@@ -196,8 +196,8 @@ class PlaywrightFlowDriver(Driver):
                 print("[stealth] Finding prompt box...")
                 found_box = False
                 locators = [
-                    page.locator("textarea").first,
                     page.locator("div[contenteditable='true']").first,
+                    page.locator("textarea").first,
                     page.locator("[placeholder*='create']").first,
                     page.locator("[placeholder*='What do you']").first,
                     page.locator("input").first
