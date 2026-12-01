@@ -34,7 +34,7 @@ except ImportError:
         _STEALTH_AVAILABLE = False
 
 SELECTORS_PATH = os.getenv("FLOW_SELECTORS", os.path.join(os.path.dirname(__file__), "flow_selectors.json"))
-GENERATION_TIMEOUT_MS = int(os.getenv("FLOW_GENERATION_TIMEOUT_MS", "180000"))
+GENERATION_TIMEOUT_MS = int(os.getenv("FLOW_GENERATION_TIMEOUT_MS", "300000"))
 HEADLESS = os.getenv("FLOW_HEADLESS", "1") != "0"
 TYPE_DELAY_MS = int(os.getenv("FLOW_TYPE_DELAY_MS", "3"))   # ms per character when typing the prompt (0 = as fast as possible)
 
@@ -223,7 +223,9 @@ class PlaywrightFlowDriver(Driver):
                 # --- TYPE PROMPT ---
                 print("[stealth] Typing prompt...")
                 await page.wait_for_timeout(500)
-                await page.keyboard.type(job.prompt, delay=TYPE_DELAY_MS)
+                # Enter submits in Flow, so line breaks must never be typed: flatten them to spaces.
+                flat_prompt = " ".join(job.prompt.split())
+                await page.keyboard.type(flat_prompt, delay=TYPE_DELAY_MS)
                 await page.wait_for_timeout(1500)
 
                 print("[stealth] Clicking generate...")
@@ -235,7 +237,7 @@ class PlaywrightFlowDriver(Driver):
                 print("[stealth] Waiting for images to fully load (checking for the % indicator)...")
                 
                 image_ready = False
-                for _ in range(60): 
+                for _ in range(max(1, GENERATION_TIMEOUT_MS // 2000)):
                     await page.wait_for_timeout(2000)
                     
                     has_percentage = await page.evaluate('''() => {
@@ -259,7 +261,7 @@ class PlaywrightFlowDriver(Driver):
                         print("  -> Images still generating... waiting.")
                 
                 if not image_ready:
-                    print("[stealth] Timeout waiting for images to finish loading. Attempting to download anyway...")
+                    raise Retryable("Flow did not finish generating in time; not downloading an unfinished or old image.")
 
                 # ==========================================
                 # CLICK IMAGE AND DOWNLOAD (PLAYWRIGHT NATIVE)
