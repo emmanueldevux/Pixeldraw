@@ -56,26 +56,37 @@ export async function flowGenerateImage(
   console.log("[FLOW] prompt:", prepared.structured ? "structured (same as OpenAI)" : "standard brand prompt",
     "| attachments:", attachments.length, "| reference:", reference ? "yes" : "no");
 
-  // The worker waits for the image itself (default 240s). Give the request a little longer than that.
-  const res = await fetch(`${base.replace(/\/$/, "")}/generate`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
-    body: JSON.stringify({ prompt, size: request.size, attachments: attachmentUrls, reference }),
-    signal: AbortSignal.timeout(Number(process.env.FLOW_WORKER_TIMEOUT_MS || 270_000)),
-  });
-
-  if (!res.ok) {
-    let detail = "";
+  // Submit the job, then poll it. One long request would be cut off by Node's 5-minute header timeout,
+  // and a Nano Banana ad can take longer than that.
+  const root = base.replace(/\/$/, "");
+  const auth = { Authorization: `Bearer ${token}` };
+  const errDetail = async (res: Response) => {
     try {
       const j = await res.json();
-      detail = typeof j?.detail === "string" ? j.detail : j?.detail?.error || JSON.stringify(j).slice(0, 200);
+      return typeof j?.detail === "string" ? j.detail : j?.detail?.error || JSON.stringify(j).slice(0, 200);
     } catch {
-      detail = (await res.text().catch(() => "")).slice(0, 200);
+      return (await res.text().catch(() => "")).slice(0, 200);
     }
-    throw new Error(`Nano Banana worker error: ${res.status} — ${detail}`);
-  }
+  };
 
-  const data = await res.json();
-  if (!data?.url) throw new Error("Nano Banana worker returned no image");
-  return { url: data.url, revisedPrompt: request.prompt };
+  const submit = await fetch(`${root}/jobs`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", ...auth },
+    body: JSON.stringify({ prompt, size: request.size, attachments: attachmentUrls, reference }),
+    signal: AbortSignal.timeout(60_000),
+  });
+  if (!submit.ok) throw new Error(`Nano Banana worker error: ${submit.status} — ${await errDetail(submit)}`);
+  const job = await submit.json();
+  if (!job?.id) throw new Error("Nano Banana worker did not return a job id");
+
+  const deadline = Date.now() + Number(process.env.FLOW_WORKER_TIMEOUT_MS || 600_000);
+  while (Date.now() < deadline) {
+    await new Promise((r) => setTimeout(r, 3000));
+    const st = await fetch(`${root}/jobs/${job.id}`, { headers: auth, signal: AbortSignal.timeout(30_000) }).catch(() => null);
+    if (!st || !st.ok) continue; // a brief network blip: keep polling
+    const data = await st.json();
+    if (data.status === "done" && data.url) return { url: data.url, revisedPrompt: request.prompt };
+    if (data.status === "failed") throw new Error(`Nano Banana worker error: failed — ${data.error || "unknown"}`);
+  }
+  throw new Error("Nano Banana worker error: timed out waiting for the image");
 }
