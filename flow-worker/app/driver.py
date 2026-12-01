@@ -156,7 +156,7 @@ def flow_aspect(aspect: str) -> str:
     return min(FLOW_ASPECTS, key=lambda k: abs(FLOW_ASPECTS[k] - r))
 
 
-async def apply_flow_settings(page, aspect: str) -> None:
+async def apply_flow_settings(page, aspect: str) -> str:
     """Flow remembers its last settings per account (mode, model, aspect, count). Set them for every job:
     Image mode, Nano Banana Pro, the requested aspect ratio, one image. Best effort: a miss is logged, never fatal.
     Controls are found by their visible label (they are not all <button>s), and the panel is closed before we type."""
@@ -177,6 +177,13 @@ async def apply_flow_settings(page, aspect: str) -> None:
                 continue
         return sorted(out, key=lambda t: t[0])          # topmost first: the panel sits above the prompt-bar chip
 
+    async def chip_text() -> str:
+        try:
+            chip = page.get_by_role("button").filter(has_text=re.compile(r"x[1-4]\s*$")).last
+            return " ".join((await chip.inner_text(timeout=2000)).split())
+        except Exception:
+            return ""
+
     async def panel_open() -> bool:
         return bool(await visible_matches(re.compile(r"Generating will use", re.I)))
 
@@ -192,15 +199,23 @@ async def apply_flow_settings(page, aspect: str) -> None:
             return False
 
     try:
-        # open the panel from the prompt-bar chip ("Nano Banana Pro [] x1"); it is the lowest "x1" on the page
+        # open the panel by clicking the settings chip in the prompt bar, e.g. "Video · 360p · 8s [] x1"
+        # or "Nano Banana Pro [] x1" (a button whose text ends in x1..x4; the lowest one on the page)
+        if not await panel_open():
+            try:
+                chip = page.get_by_role("button").filter(has_text=re.compile(r"x[1-4]\s*$")).last
+                await chip.click(force=True, timeout=4000)
+                await page.wait_for_timeout(900)
+            except Exception:
+                pass
         if not await panel_open():
             chips = await visible_matches(re.compile(r"^\s*x[1-4]\s*$"))
             if chips:
                 await chips[-1][1].click(force=True, timeout=3000)
-                await page.wait_for_timeout(800)
+                await page.wait_for_timeout(900)
         if not await panel_open():
             print("[stealth] Flow settings: the panel did not open; leaving Flow's settings as they are.")
-            return
+            return await chip_text()
 
         ok_mode = await click_top(re.compile(r"^\s*Image\s*$"))
         ok_aspect = await click_top(re.compile(rf"^\s*{re.escape(want)}\s*$"))
@@ -236,6 +251,9 @@ async def apply_flow_settings(page, aspect: str) -> None:
             await page.keyboard.press("Escape")
         except Exception:
             pass
+    text = await chip_text()
+    print(f"[stealth] Prompt-bar settings now read: '{text}'")
+    return text
 
 
 class PlaywrightFlowDriver(Driver):
@@ -324,7 +342,10 @@ class PlaywrightFlowDriver(Driver):
 
 
                     
-                await apply_flow_settings(page, job.aspect)
+                bar = await apply_flow_settings(page, job.aspect)
+                if re.search(r"\bvideo\b", bar or "", re.I):
+                    await keep_debug(page)
+                    raise Retryable(f"Flow is in Video mode ('{bar}') and the settings step could not switch it to Image.")
 
                 # --- UPLOAD IMAGES (attachments first, then the single style reference) ---
                 files = [f for f in (job.reference_files or []) if f and os.path.exists(f)]
