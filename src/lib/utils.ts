@@ -75,5 +75,8 @@ export function hexToRgb(hex: string): { r: number; g: number; b: number } | nul
 
 export function extractImagePrompt(content: string): string | null {
   const match = content.match(/```prompt\n([\s\S]*?)```/);
-  return match ? match[1].trim() : null;
+  if (match) return match[1].trim();
+  // A reply cut off before the closing fence still carries a usable prompt.
+  const open = content.match(/```prompt\n([\s\S]{200,})$/);
+  return open ? open[1].trim() : null;
 }

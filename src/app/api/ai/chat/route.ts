@@ -273,7 +273,7 @@ async function handlePOST(request: Request) {
     const response = await aiComplete({
       messages: fullMessages,
       temperature: 0.7,
-      maxTokens: 2048,
+      maxTokens: 4096, // 2048 cut long ad prompts off mid-sentence, so no image was made
     });
 
     // Check if response contains an auto-extractable image prompt
