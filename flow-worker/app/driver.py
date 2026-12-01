@@ -167,9 +167,29 @@ async def apply_flow_settings(page, aspect: str) -> None:
                 return False
 
         ok_mode = await pick("Image")
+
+        # model: the dropdown in the open panel (the prompt-bar chip also says "Nano Banana", but ends with "x1")
+        want_model = os.getenv("FLOW_MODEL", "Nano Banana Pro").strip()
+        ok_model = False
+        try:
+            dd = page.locator("button, [role='combobox']").filter(
+                has_text=re.compile(r"^(?!.*x[1-4]\s*$).*Nano Banana", re.S | re.I)).last
+            current = " ".join((await dd.inner_text()).split())
+            if current.lower().endswith(want_model.lower()):
+                ok_model = True
+            else:
+                await dd.click(force=True, timeout=3000)
+                await page.wait_for_timeout(600)
+                opt = page.get_by_text(re.compile(rf"^\W*{re.escape(want_model)}\s*$", re.I)).last
+                await opt.click(force=True, timeout=3000)
+                await page.wait_for_timeout(600)
+                ok_model = True
+        except Exception as e:
+            print(f"[stealth] Could not set the model: {type(e).__name__}")
+
         ok_aspect = await pick(want)
         ok_count = await pick("x1")
-        print(f"[stealth] Flow settings: image={ok_mode} aspect={want}:{ok_aspect} count=x1:{ok_count}")
+        print(f"[stealth] Flow settings: image={ok_mode} model={want_model}:{ok_model} aspect={want}:{ok_aspect} count=x1:{ok_count}")
         await page.keyboard.press("Escape")
         await page.wait_for_timeout(500)
         await page.screenshot(path="debug_settings.png")
