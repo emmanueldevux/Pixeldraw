@@ -36,6 +36,7 @@ except ImportError:
 SELECTORS_PATH = os.getenv("FLOW_SELECTORS", os.path.join(os.path.dirname(__file__), "flow_selectors.json"))
 GENERATION_TIMEOUT_MS = int(os.getenv("FLOW_GENERATION_TIMEOUT_MS", "180000"))
 HEADLESS = os.getenv("FLOW_HEADLESS", "1") != "0"
+TYPE_DELAY_MS = int(os.getenv("FLOW_TYPE_DELAY_MS", "3"))   # ms per character when typing the prompt (0 = as fast as possible)
 
 STEALTH_ENABLED = os.getenv("FLOW_STEALTH", "1") != "0" and _STEALTH_AVAILABLE
 STEALTH_DEBUG   = os.getenv("FLOW_STEALTH_DEBUG", "0") == "1"
@@ -222,7 +223,7 @@ class PlaywrightFlowDriver(Driver):
                 # --- TYPE PROMPT ---
                 print("[stealth] Typing prompt...")
                 await page.wait_for_timeout(500)
-                await page.keyboard.type(job.prompt, delay=random.randint(30, 80))
+                await page.keyboard.type(job.prompt, delay=TYPE_DELAY_MS)
                 await page.wait_for_timeout(1500)
 
                 print("[stealth] Clicking generate...")
