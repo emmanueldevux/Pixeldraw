@@ -397,14 +397,22 @@ class PlaywrightFlowDriver(Driver):
                     try:
                         print("📦 Attempting to open as ZIP archive...")
                         with zipfile.ZipFile(path, 'r') as z:
-                            image_files = [f for f in z.namelist() if f.lower().endswith(('.png', '.jpg', '.jpeg', '.webp'))]
-                            if not image_files:
-                                raise Retryable("ZIP file contained no images.")
-                            first_image_name = image_files[0]
-                            print(f"  -> Extracting {first_image_name} from zip...")
-                            with z.open(first_image_name) as img_file:
-                                return img_file.read()
-                    
+                            names = [f for f in z.namelist() if not f.endswith('/')]
+                            print(f"  -> ZIP contains: {names}")
+
+                            def _is_image(data: bytes) -> bool:
+                                return (data[:8] == b"\x89PNG\r\n\x1a\n" or data[:3] == b"\xff\xd8\xff"
+                                        or (data[:4] == b"RIFF" and data[8:12] == b"WEBP") or data[:6] in (b"GIF87a", b"GIF89a"))
+
+                            # prefer files with an image extension, then anything whose bytes are an image
+                            ordered = sorted(names, key=lambda f: 0 if f.lower().endswith(('.png', '.jpg', '.jpeg', '.webp')) else 1)
+                            for name in ordered:
+                                data = z.read(name)
+                                if _is_image(data):
+                                    print(f"  -> Extracting {name} from zip...")
+                                    return data
+                            raise Retryable(f"ZIP had no image files (contents: {names[:8]}).")
+
                     except zipfile.BadZipFile:
                         print("🖼️ File is not a ZIP. Reading directly...")
                         with open(path, "rb") as f:
