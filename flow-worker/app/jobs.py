@@ -177,6 +177,14 @@ class JobManager:
             self._retry_or_fail(rec, account_id, str(e))
         except Exception as e:                       # Retryable and anything unexpected
             print(f"❌ job {rec.id} failed on {account_id}: {type(e).__name__}: {e}", flush=True)
+            shots = list(LAST_DEBUG.get("shots") or [])
+            LAST_DEBUG["shots"] = []
+            for n, (label, spng) in enumerate(shots):
+                try:
+                    slug = "".join(c if c.isalnum() else "-" for c in label.lower()).strip("-")[:30]
+                    print(f"🖼️ step {n:02d} [{label}]: {await self.store.save(spng, f'{rec.id}-{n:02d}-{slug}')}", flush=True)
+                except Exception as se:
+                    print(f"(could not save step screenshot '{label}': {se})", flush=True)
             png = LAST_DEBUG.get("png")
             if png:
                 LAST_DEBUG["png"] = None

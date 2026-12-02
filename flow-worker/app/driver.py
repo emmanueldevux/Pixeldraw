@@ -134,7 +134,7 @@ async def _execute_archetype_async(page, archetype, *, viewport_w: int, viewport
     except Exception: pass
     return log
 
-LAST_DEBUG: dict = {"png": None}      # newest failure screenshot; the job runner uploads it and logs the link
+LAST_DEBUG: dict = {"png": None, "shots": []}   # newest failure screenshot + labelled step screenshots; the job runner uploads them and logs the links
 
 
 async def keep_debug(page) -> None:
@@ -142,6 +142,57 @@ async def keep_debug(page) -> None:
         LAST_DEBUG["png"] = await page.screenshot()
     except Exception:
         pass
+
+
+async def snap(page, label: str) -> None:
+    """Keep a labelled screenshot of Flow. On a failure the job runner uploads all of them, in order."""
+    try:
+        LAST_DEBUG["shots"].append((label, await page.screenshot()))
+        del LAST_DEBUG["shots"][:-12]
+    except Exception:
+        pass
+
+
+_ERR_RX = r"unusual activity|something went wrong|try again|failed|error|limit|quota|not available|couldn.t|can.t|policy|blocked|violat"
+_REFUSE_RX = re.compile(r"unusual activity|something went wrong|couldn.t generate|unable to generate|try again later", re.I)
+
+
+async def flow_page_state(page) -> dict:
+    """What Flow shows right now: URL, prompt-box text length, the last buttons (enabled or not), the empty-project
+    message, and any visible error-looking text (toasts, failed tiles)."""
+    try:
+        return await page.evaluate("""(rx) => {
+            const re = new RegExp(rx, 'i');
+            const vis = (el) => { const r = el.getBoundingClientRect(); const s = getComputedStyle(el);
+                return r.width > 0 && r.height > 0 && s.display !== 'none' && s.visibility !== 'hidden'; };
+            const box = document.querySelector("div[contenteditable='true']");
+            const buttons = Array.from(document.querySelectorAll('button')).filter(vis).slice(-8).map(b => ({
+                t: (b.innerText || b.getAttribute('aria-label') || '').trim().replace(/\\s+/g, ' ').slice(0, 30),
+                disabled: !!(b.disabled || b.getAttribute('aria-disabled') === 'true')
+            }));
+            const errs = [];
+            for (const el of document.querySelectorAll('*')) {
+                if (el.children.length > 3 || el.closest("[contenteditable='true']")) continue;
+                const t = (el.innerText || '').trim().replace(/\\s+/g, ' ');
+                if (t.length > 3 && t.length < 400 && re.test(t) && vis(el)) {
+                    if (!errs.some(e => e.includes(t) || t.includes(e))) errs.push(t);
+                    if (errs.length >= 4) break;
+                }
+            }
+            return {url: location.href.slice(0, 110), boxLen: box ? (box.innerText || '').trim().length : -1,
+                    emptyProject: /Start creating or drop media/i.test(document.body.innerText || ''), buttons, errs};
+        }""", _ERR_RX)
+    except Exception as e:
+        return {"state_error": str(e)[:100]}
+
+
+async def diag(page, label: str, shot: bool = True) -> dict:
+    """Log the page state at this step and keep a screenshot of it."""
+    st = await flow_page_state(page)
+    print(f"[diag] {label}: {st}", flush=True)
+    if shot:
+        await snap(page, label)
+    return st
 
 
 FLOW_ASPECTS = {"16:9": 16 / 9, "4:3": 4 / 3, "1:1": 1.0, "3:4": 3 / 4, "9:16": 9 / 16}
@@ -281,6 +332,7 @@ class PlaywrightFlowDriver(Driver):
 
             print("📄 Opening a clean tab to the Flow Dashboard...")
             page = await ctx.new_page()
+            LAST_DEBUG["shots"] = []
             
             try:
                 await page.goto("https://labs.google/fx/tools/flow", wait_until="domcontentloaded", timeout=120000)
@@ -314,6 +366,7 @@ class PlaywrightFlowDriver(Driver):
                     await new_proj_btn.click()
                     await page.wait_for_timeout(5000) 
                     print("[stealth] New project loaded.")
+                    await diag(page, "new project loaded")
                 # --- FIND AND CLICK PROMPT BOX ---
                 print("[stealth] Finding prompt box...")
                 found_box = False
@@ -343,6 +396,7 @@ class PlaywrightFlowDriver(Driver):
 
                     
                 bar = await apply_flow_settings(page, job.aspect)
+                await diag(page, "after settings")
                 if re.search(r"\bvideo\b", bar or "", re.I):
                     await keep_debug(page)
                     raise Retryable(f"Flow is in Video mode ('{bar}') and the settings step could not switch it to Image.")
@@ -385,6 +439,7 @@ class PlaywrightFlowDriver(Driver):
                         await page.screenshot(path="debug_upload_failed.png")
                         raise Retryable("Could not add the reference images in Flow. Check debug_upload_failed.png")
                     await page.wait_for_timeout(8000)   # let the thumbnails finish uploading
+                    await diag(page, "after image upload")
                     # focus the prompt box again before typing
                     try:
                         await page.locator("div[contenteditable='true']").first.click(force=True)
@@ -399,6 +454,7 @@ class PlaywrightFlowDriver(Driver):
                 await page.keyboard.type(flat_prompt, delay=TYPE_DELAY_MS)
                 await page.wait_for_timeout(1500)
 
+                await diag(page, "typed, before submit")
                 print("[stealth] Clicking generate...")
                 box = page.locator("div[contenteditable='true']").first
 
@@ -427,11 +483,14 @@ class PlaywrightFlowDriver(Driver):
                     except Exception:
                         continue
                     await page.wait_for_timeout(4000)
-                    if typed_len == 0 or await _box_len() < max(10, typed_len // 2):
+                    _after = await _box_len()
+                    print(f"[diag] after '{attempt}': box {typed_len} -> {_after} chars", flush=True)
+                    if typed_len == 0 or _after < max(10, typed_len // 2):
                         submitted = True
                         print(f"[stealth] Submitted using: {attempt}")
                         break
                 if not submitted:
+                    await diag(page, "submit failed", shot=False)
                     await keep_debug(page)
                     await page.screenshot(path="debug_submit_failed.png")
                     raise Retryable("The prompt stayed in the box; could not submit it. Check debug_submit_failed.png")
@@ -451,16 +510,33 @@ class PlaywrightFlowDriver(Driver):
                     }
                     return false;
                 }'''
+                await diag(page, "submitted (+4s)")
                 started = False
-                for _ in range(30):                      # up to 60 s for Flow to start
+                for i in range(30):                      # up to 60 s for Flow to start
                     if await page.evaluate(_pct_js):
                         started = True
+                        await diag(page, f"generation started (+{4 + i * 2}s)", shot=False)
                         break
+                    if i == 5:                           # ~15 s after submit
+                        await diag(page, "no progress yet (+15s)")
+                    elif i % 5 == 0:
+                        await diag(page, f"waiting for progress (+{4 + i * 2}s)", shot=False)
+                    # Flow itself says why it will not generate: read that text instead of waiting blind
+                    _st = await flow_page_state(page)
+                    _hit = next((e for e in _st.get("errs", []) if _REFUSE_RX.search(e)), None)
+                    if _hit:
+                        await snap(page, "flow error text")
+                        await keep_debug(page)
+                        raise Retryable(f"Flow showed an error: {_hit[:200]}")
                     await page.wait_for_timeout(2000)
                 if not started:
+                    _st = await diag(page, "never started", shot=False)
                     await keep_debug(page)
                     await page.screenshot(path="debug_not_started.png")
-                    raise Retryable("Flow never started generating. Check debug_not_started.png")
+                    raise Retryable(
+                        f"Flow never started generating (project empty: {_st.get('emptyProject')}, "
+                        f"prompt box chars: {_st.get('boxLen')}, page text: {str(_st.get('errs'))[:200]}). "
+                        "The step screenshots are logged with the failure.")
                 for _ in range(max(1, GENERATION_TIMEOUT_MS // 2000)):
                     await page.wait_for_timeout(2000)
                     
