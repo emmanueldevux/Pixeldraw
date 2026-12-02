@@ -1,14 +1,11 @@
 """Account pool: hands out one Google account at a time, least-recently-used first.
 
-An account is a saved browser login (Playwright storage_state JSON) in ACCOUNTS_DIR/<id>.json.
+An account is a saved Chrome profile directory in ACCOUNTS_DIR/<id>_profile.
 Each account is in one state:
   ready      can take a job
   busy       running a job right now (locked)
   cooldown   failed recently; comes back by itself at `until`
   paused     needs a human (signed out, out of credits, blocked). Only `resume()` brings it back.
-
-Modelled on crawlgecko-service/service/session_pool.py (acquire / release / health / probation),
-trimmed to what an image worker needs. State survives restarts in ACCOUNTS_DIR/_state.json.
 """
 from __future__ import annotations
 
@@ -20,7 +17,6 @@ from dataclasses import asdict, dataclass, field
 from typing import Optional
 
 COOLDOWN_SECONDS = int(os.getenv("ACCOUNT_COOLDOWN_SECONDS", "300"))
-# after this many failures in a row a ready account is paused for a human instead of retried forever
 MAX_CONSECUTIVE_FAILURES = int(os.getenv("ACCOUNT_MAX_FAILURES", "3"))
 
 
@@ -46,16 +42,16 @@ class AccountPool:
         os.makedirs(directory, exist_ok=True)
         self.reload()
 
-    # ---------- persistence ----------
     @property
     def _state_path(self) -> str:
         return os.path.join(self.dir, "_state.json")
 
     def storage_path(self, account_id: str) -> str:
-        return os.path.join(self.dir, f"{account_id}.json")
+        """Returns the absolute path to the Chrome profile directory."""
+        return os.path.join(self.dir, f"{account_id}_profile")
 
     def reload(self) -> None:
-        """Pick up account files that were added or removed, keeping saved state for the rest."""
+        """Pick up account folders that were added or removed, keeping saved state for the rest."""
         saved: dict = {}
         try:
             with open(self._state_path) as f:
@@ -63,11 +59,19 @@ class AccountPool:
         except (OSError, ValueError):
             pass
         with self._lock:
-            ids = sorted(f[:-5] for f in os.listdir(self.dir) if f.endswith(".json") and not f.startswith("_"))
+            ids = set()
+            for entry in os.listdir(self.dir):
+                full = os.path.join(self.dir, entry)
+                if os.path.isdir(full) and entry.endswith("_profile"):
+                    ids.add(entry[:-len("_profile")])   # "alice_profile" -> "alice"
+                elif entry.endswith(".json") and not entry.startswith("_"):
+                    ids.add(entry[:-5])                 # backward compat for legacy *.json accounts
+            
             self._accounts = {}
-            for i in ids:
-                a = Account(id=i, **{k: v for k, v in saved.get(i, {}).items() if k in Account.__dataclass_fields__ and k != "id"})
-                if a.state == "busy":          # the process died mid-job: not busy any more
+            for i in sorted(ids):
+                a = Account(id=i, **{k: v for k, v in saved.get(i, {}).items()
+                                     if k in Account.__dataclass_fields__ and k != "id"})
+                if a.state == "busy":          # process died mid-job
                     a.state, a.job = "ready", None
                 self._accounts[i] = a
 
@@ -77,7 +81,6 @@ class AccountPool:
             json.dump({k: asdict(v) for k, v in self._accounts.items()}, f)
         os.replace(tmp, self._state_path)
 
-    # ---------- rotation ----------
     def acquire(self, job_id: str, exclude: tuple[str, ...] = ()) -> Optional[Account]:
         """Least-recently-used ready account, locked for this job. None when nobody is free."""
         with self._lock:
@@ -90,6 +93,16 @@ class AccountPool:
                 return None
             a = min(ready, key=lambda x: (x.last_used, x.id))
             a.state, a.job, a.last_used = "busy", job_id, t
+            self._save()
+            return Account(**asdict(a))
+
+    def acquire_specific(self, job_id: str, account_id: str) -> Optional[Account]:
+        """Forces a specific account to take a job (used for testing specific profiles)."""
+        with self._lock:
+            a = self._accounts.get(account_id)
+            if not a or a.state != "ready":
+                return None
+            a.state, a.job, a.last_used = "busy", job_id, self.now()
             self._save()
             return Account(**asdict(a))
 
@@ -120,7 +133,6 @@ class AccountPool:
             self._save()
             return True
 
-    # ---------- reporting ----------
     def snapshot(self) -> list[dict]:
         """Safe to show in an admin page: no cookies, only state."""
         with self._lock:

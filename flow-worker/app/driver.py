@@ -84,12 +84,14 @@ def _sel(cfg: dict, key: str) -> str:
 _PROFILE_CACHE: dict[str, object] = {}
 
 def pick_random_account():
+    """Fallback for local testing when no pool is used."""
     base_dir = "/data/accounts" if os.path.exists("/data/accounts") else os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "accounts")
     profiles = glob.glob(os.path.join(base_dir, "*_profile"))
     if not profiles:
         raise RuntimeError(f"No logged-in accounts found in {base_dir}. Log in via VNC first.")
     chosen = random.choice(profiles)
     account_id = os.path.basename(chosen).replace("_profile", "")
+    
     proxy_file = os.path.join(os.path.dirname(os.path.abspath(__file__)), "proxies.json")
     proxy_map = {}
     if os.path.exists(proxy_file):
@@ -305,6 +307,48 @@ async def apply_flow_settings(page, aspect: str) -> str:
     print(f"[stealth] Prompt-bar settings now read: '{text}'")
     return text
 
+async def _dismiss_onboarding_dialogs(page) -> None:
+    """Flow shows a sequence of dialogs on first visit to a new account: 'Experience...', 'Terms...', etc."""
+    MAX_ROUNDS = 6
+    for _ in range(MAX_ROUNDS):
+        try:
+            has_dialog = await page.evaluate(
+                """() => {
+                    const dlg = document.querySelector('.cdk-overlay-container mat-dialog-container, .cdk-overlay-container .mat-mdc-dialog-container');
+                    if (!dlg) return false;
+                    const r = dlg.getBoundingClientRect();
+                    return r.width > 0 && r.height > 0;
+                }"""
+            )
+        except Exception:
+            return
+        if not has_dialog:
+            return
+
+        clicked = False
+        for label in ("Next", "Accept", "Agree", "Continue", "OK", "Got it", "Start", "Done", "No thanks", "Maybe later"):
+            try:
+                btn = page.locator(f".cdk-overlay-container mat-dialog-container button:has-text('{label}')").last
+                if await btn.is_visible(timeout=500):
+                    await btn.click(force=True, timeout=2000)
+                    await page.wait_for_timeout(900)
+                    clicked = True
+                    break
+            except Exception:
+                continue
+        
+        if not clicked:
+            try:
+                await page.keyboard.press("Escape")
+                await page.wait_for_timeout(700)
+                clicked = True
+            except Exception:
+                pass
+        if not clicked:
+            return
+    print("[stealth] Warning: dialog loop did not settle after 6 rounds", flush=True)
+
+
 class PlaywrightFlowDriver(Driver):
     def __init__(self, selectors: Optional[dict] = None):
         self.cfg = selectors
@@ -315,13 +359,28 @@ class PlaywrightFlowDriver(Driver):
 
         cfg = self.cfg or load_selectors()
 
-        # --- ROTATION: pick a random account ---
-        account_id, profile_path, proxy_url = pick_random_account()
+        # Use the account the pool handed us — do NOT pick our own.
+        if storage_state_path and os.path.exists(storage_state_path):
+            profile_path = storage_state_path
+            account_id = os.path.basename(profile_path).replace("_profile", "")
+            if account_id.endswith(".json"):
+                account_id = account_id[:-5]
+        else:
+            # Fallback for local testing with no pool: pick random *_profile.
+            account_id, profile_path, _ = pick_random_account()
+
+        # Load proxy for THIS account
+        proxy_file = os.path.join(os.path.dirname(os.path.abspath(__file__)), "proxies.json")
+        proxy_map = {}
+        if os.path.exists(proxy_file):
+            with open(proxy_file) as f:
+                proxy_map = json.load(f)
+        proxy_url = proxy_map.get(account_id)
+        
+        print(f"🚀 Launching Chrome for account: {account_id} | proxy: {'yes' if proxy_url else 'NONE'}")
         profile = _get_or_create_profile(profile_path)
 
         async with async_playwright() as pw:
-            print(f"🚀 Launching Chrome for account: {account_id}")
-
             launch_kwargs = {
                 "headless": True,
                 "channel": "chrome",
@@ -363,6 +422,9 @@ class PlaywrightFlowDriver(Driver):
 
                 if "accounts.google.com" in page.url:
                     raise NeedsHuman("Google Session Expired. Please log in manually in the open Chrome window.")
+
+                # NEW: Dismiss onboarding dialogs before doing anything else
+                await _dismiss_onboarding_dialogs(page)
 
                 await page.keyboard.press("Control+-")
                 await page.keyboard.press("Control+-")

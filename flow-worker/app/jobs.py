@@ -18,9 +18,9 @@ from .driver import Driver, Job, NeedsHuman, Retryable, LAST_DEBUG
 from .pool import AccountPool
 
 MAX_ATTEMPTS = int(os.getenv("JOB_MAX_ATTEMPTS", "3"))
-QUEUE_TIMEOUT = float(os.getenv("JOB_QUEUE_TIMEOUT_SECONDS", "600"))   # waiting for a free account
-MAX_ATTACHMENTS = int(os.getenv("FLOW_MAX_ATTACHMENTS", "3"))   # product photo + other attached images: up to 3 (extra ones are dropped, first wins)
-MAX_REFS = 1                                                     # Flow takes ONE style reference; the first wins
+QUEUE_TIMEOUT = float(os.getenv("JOB_QUEUE_TIMEOUT_SECONDS", "600"))
+MAX_ATTACHMENTS = int(os.getenv("FLOW_MAX_ATTACHMENTS", "3"))
+MAX_REFS = 1
 MAX_REF_BYTES = 10 * 1024 * 1024
 
 
@@ -33,18 +33,18 @@ class Record:
     reference: Optional[str] = None
     status: str = "queued"            # queued | running | done | failed
     attempts: int = 0
-    tried: list[str] = field(default_factory=list)   # account ids already used (never shown to the app)
+    tried: list[str] = field(default_factory=list)
     url: Optional[str] = None
     error: Optional[str] = None
     created: float = field(default_factory=time.time)
     done: asyncio.Event = field(default_factory=asyncio.Event)
+    forced_account: Optional[str] = None   # If the caller specified ?account=alice
 
     def public(self) -> dict:
         return {"id": self.id, "status": self.status, "attempts": self.attempts, "url": self.url, "error": self.error}
 
 
 def _is_public_host(host: str) -> bool:
-    """Refuse localhost / private networks: the worker must not be a way into the server's own network."""
     try:
         infos = socket.getaddrinfo(host, None)
     except OSError:
@@ -57,7 +57,6 @@ def _is_public_host(host: str) -> bool:
 
 
 async def fetch_reference(ref: str, directory: str, index: int, kind: str = "ref") -> str:
-    """Download one reference (http(s) URL or data: URL) to a local file; returns its path."""
     if ref.startswith("data:"):
         head, _, b64 = ref.partition(",")
         data = base64.b64decode(b64)
@@ -68,7 +67,7 @@ async def fetch_reference(ref: str, directory: str, index: int, kind: str = "ref
         if u.scheme not in ("http", "https") or not u.hostname or not _is_public_host(u.hostname):
             raise ValueError("reference URL not allowed")
         last: Exception | None = None
-        for attempt in range(3):          # a fresh CDN object can take a moment to appear
+        for attempt in range(3):
             try:
                 async with httpx.AsyncClient(timeout=30, follow_redirects=False) as c:
                     async with c.stream("GET", ref) as r:
@@ -87,7 +86,7 @@ async def fetch_reference(ref: str, directory: str, index: int, kind: str = "ref
                 break
             except ValueError:
                 raise
-            except Exception as e:        # network / 404 / 5xx: retry
+            except Exception as e:
                 last = e
                 await asyncio.sleep(0.7 * (attempt + 1))
         else:
@@ -112,17 +111,15 @@ class JobManager:
         if not self._dispatcher:
             self._dispatcher = asyncio.create_task(self._dispatch())
 
-    def submit(self, prompt: str, aspect: str, attachments: list[str], reference: Optional[str] = None) -> Record:
-        """attachments = the user's product photo / attached images; reference = ONE style reference (separate thing)."""
+    def submit(self, prompt: str, aspect: str, attachments: list[str], reference: Optional[str] = None, account_id: Optional[str] = None) -> Record:
         rec = Record(id=uuid.uuid4().hex[:16], prompt=prompt, aspect=aspect,
-                     attachments=attachments[:MAX_ATTACHMENTS], reference=reference or None)
+                     attachments=attachments[:MAX_ATTACHMENTS], reference=reference or None, forced_account=account_id)
         self.jobs[rec.id] = rec
         self.queue.put_nowait(rec.id)
         self._trim()
         return rec
 
     def _trim(self) -> None:
-        """Keep the last ~500 finished jobs so memory stays flat."""
         finished = [j for j in self.jobs.values() if j.status in ("done", "failed")]
         for j in sorted(finished, key=lambda x: x.created)[:-500]:
             self.jobs.pop(j.id, None)
@@ -135,20 +132,35 @@ class JobManager:
                 continue
             deadline = rec.created + QUEUE_TIMEOUT
             acct = None
-            while acct is None:
-                if self.pool.usable_count() == 0:
-                    self._fail(rec, "no_accounts_available")
-                    break
-                acct = self.pool.acquire(rec.id, exclude=tuple(rec.tried))
-                if acct is None:
-                    if time.time() > deadline:
-                        self._fail(rec, "queue_timeout")
+
+            # If the user requested a specific account, try to lock it directly
+            if rec.forced_account:
+                while acct is None:
+                    forced = self.pool.acquire_specific(rec.id, rec.forced_account)
+                    if forced:
+                        acct = forced
                         break
-                    # every account is busy / cooling / already tried for this job
-                    if rec.tried and all(a["id"] in rec.tried or a["state"] == "paused" for a in self.pool.snapshot()):
-                        self._fail(rec, "all_accounts_failed")
+                    if time.time() > deadline:
+                        self._fail(rec, f"account '{rec.forced_account}' timed out or is unavailable")
                         break
                     await asyncio.sleep(1)
+
+            # Otherwise, use the normal LRU rotation logic
+            else:
+                while acct is None:
+                    if self.pool.usable_count() == 0:
+                        self._fail(rec, "no_accounts_available")
+                        break
+                    acct = self.pool.acquire(rec.id, exclude=tuple(rec.tried))
+                    if acct is None:
+                        if time.time() > deadline:
+                            self._fail(rec, "queue_timeout")
+                            break
+                        if rec.tried and all(a["id"] in rec.tried or a["state"] == "paused" for a in self.pool.snapshot()):
+                            self._fail(rec, "all_accounts_failed")
+                            break
+                        await asyncio.sleep(1)
+
             if acct is not None:
                 rec.status, rec.attempts = "running", rec.attempts + 1
                 asyncio.create_task(self._run(rec, acct.id))
@@ -164,18 +176,21 @@ class JobManager:
             ref = await fetch_reference(rec.reference, tmp, 0, "ref") if rec.reference else None
             job = Job(rec.id, rec.prompt, rec.aspect, reference_files=att + ([ref] if ref else []),
                       attachment_files=att, reference_file=ref)
+            
+            # storage_path now returns the profile directory
             png = await self.driver.generate(job, self.pool.storage_path(account_id))
+            
             rec.url = await self.store.save(png, rec.id)
             self.pool.release_ok(account_id)
             rec.status = "done"
             rec.done.set()
-        except ValueError as e:                      # bad reference: the account is fine, the request is not
+        except ValueError as e:
             self.pool.release_ok(account_id)
             self._fail(rec, f"bad_request: {e}")
         except NeedsHuman as e:
             self.pool.release_failed(account_id, str(e), needs_human=True)
             self._retry_or_fail(rec, account_id, str(e))
-        except Exception as e:                       # Retryable and anything unexpected
+        except Exception as e:
             print(f"❌ job {rec.id} failed on {account_id}: {type(e).__name__}: {e}", flush=True)
             shots = list(LAST_DEBUG.get("shots") or [])
             LAST_DEBUG["shots"] = []
