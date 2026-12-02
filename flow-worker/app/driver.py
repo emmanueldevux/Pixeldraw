@@ -6,6 +6,8 @@ import os
 import random
 import re
 import zipfile
+import glob
+import json as _json
 from dataclasses import dataclass, field
 from typing import Optional
 
@@ -36,7 +38,7 @@ except ImportError:
 SELECTORS_PATH = os.getenv("FLOW_SELECTORS", os.path.join(os.path.dirname(__file__), "flow_selectors.json"))
 GENERATION_TIMEOUT_MS = int(os.getenv("FLOW_GENERATION_TIMEOUT_MS", "300000"))
 HEADLESS = os.getenv("FLOW_HEADLESS", "1") != "0"
-TYPE_DELAY_MS = int(os.getenv("FLOW_TYPE_DELAY_MS", "3"))   # ms per character when typing the prompt (0 = as fast as possible)
+TYPE_DELAY_MS = int(os.getenv("FLOW_TYPE_DELAY_MS", "3"))
 
 STEALTH_ENABLED = os.getenv("FLOW_STEALTH", "1") != "0" and _STEALTH_AVAILABLE
 STEALTH_DEBUG   = os.getenv("FLOW_STEALTH_DEBUG", "0") == "1"
@@ -51,9 +53,9 @@ class Job:
     id: str
     prompt: str
     aspect: str = "1:1"
-    reference_files: list[str] = field(default_factory=list)   # ALL images to upload (attachments first, then the reference)
-    attachment_files: list[str] = field(default_factory=list)  # the user's product photo / attachments
-    reference_file: Optional[str] = None                       # the single style reference
+    reference_files: list[str] = field(default_factory=list)
+    attachment_files: list[str] = field(default_factory=list)
+    reference_file: Optional[str] = None
 
 class Driver:
     async def generate(self, job: Job, storage_state_path: str) -> bytes: raise NotImplementedError
@@ -80,6 +82,22 @@ def _sel(cfg: dict, key: str) -> str:
     return v
 
 _PROFILE_CACHE: dict[str, object] = {}
+
+def pick_random_account():
+    base_dir = "/data/accounts" if os.path.exists("/data/accounts") else os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "accounts")
+    profiles = glob.glob(os.path.join(base_dir, "*_profile"))
+    if not profiles:
+        raise RuntimeError(f"No logged-in accounts found in {base_dir}. Log in via VNC first.")
+    chosen = random.choice(profiles)
+    account_id = os.path.basename(chosen).replace("_profile", "")
+    proxy_file = os.path.join(os.path.dirname(os.path.abspath(__file__)), "proxies.json")
+    proxy_map = {}
+    if os.path.exists(proxy_file):
+        with open(proxy_file) as f:
+            proxy_map = _json.load(f)
+    proxy_url = proxy_map.get(account_id)
+    print(f"[rotation] Selected account: {account_id} | Proxy: {proxy_url or 'NONE'}")
+    return account_id, chosen, proxy_url
 
 def _account_key(storage_state_path: str) -> str:
     base = os.path.splitext(os.path.basename(storage_state_path))[0]
@@ -134,8 +152,7 @@ async def _execute_archetype_async(page, archetype, *, viewport_w: int, viewport
     except Exception: pass
     return log
 
-LAST_DEBUG: dict = {"png": None, "shots": []}   # newest failure screenshot + labelled step screenshots; the job runner uploads them and logs the links
-
+LAST_DEBUG: dict = {"png": None, "shots": []}
 
 async def keep_debug(page) -> None:
     try:
@@ -143,23 +160,17 @@ async def keep_debug(page) -> None:
     except Exception:
         pass
 
-
 async def snap(page, label: str) -> None:
-    """Keep a labelled screenshot of Flow. On a failure the job runner uploads all of them, in order."""
     try:
         LAST_DEBUG["shots"].append((label, await page.screenshot()))
         del LAST_DEBUG["shots"][:-12]
     except Exception:
         pass
 
-
 _ERR_RX = r"unusual activity|something went wrong|try again|failed|error|limit|quota|not available|couldn.t|can.t|policy|blocked|violat"
 _REFUSE_RX = re.compile(r"unusual activity|something went wrong|couldn.t generate|unable to generate|try again later", re.I)
 
-
 async def flow_page_state(page) -> dict:
-    """What Flow shows right now: URL, prompt-box text length, the last buttons (enabled or not), the empty-project
-    message, and any visible error-looking text (toasts, failed tiles)."""
     try:
         return await page.evaluate("""(rx) => {
             const re = new RegExp(rx, 'i');
@@ -185,32 +196,23 @@ async def flow_page_state(page) -> dict:
     except Exception as e:
         return {"state_error": str(e)[:100]}
 
-
 async def diag(page, label: str, shot: bool = True) -> dict:
-    """Log the page state at this step and keep a screenshot of it."""
     st = await flow_page_state(page)
     print(f"[diag] {label}: {st}", flush=True)
     if shot:
         await snap(page, label)
     return st
 
-
 FLOW_ASPECTS = {"16:9": 16 / 9, "4:3": 4 / 3, "1:1": 1.0, "3:4": 3 / 4, "9:16": 9 / 16}
 
-
 def flow_aspect(aspect: str) -> str:
-    """Flow offers 16:9, 4:3, 1:1, 3:4 and 9:16. Map any request (4:5, 2:3 ...) to the nearest one."""
     m = re.match(r"^(\d+(?:\.\d+)?):(\d+(?:\.\d+)?)$", aspect or "")
     if not m:
         return "1:1"
     r = float(m.group(1)) / float(m.group(2))
     return min(FLOW_ASPECTS, key=lambda k: abs(FLOW_ASPECTS[k] - r))
 
-
 async def apply_flow_settings(page, aspect: str) -> str:
-    """Flow remembers its last settings per account (mode, model, aspect, count). Set them for every job:
-    Image mode, Nano Banana Pro, the requested aspect ratio, one image. Best effort: a miss is logged, never fatal.
-    Controls are found by their visible label (they are not all <button>s), and the panel is closed before we type."""
     want = flow_aspect(aspect)
     want_model = os.getenv("FLOW_MODEL", "Nano Banana Pro").strip()
 
@@ -226,7 +228,7 @@ async def apply_flow_settings(page, aspect: str) -> str:
                         out.append((box["y"], el))
             except Exception:
                 continue
-        return sorted(out, key=lambda t: t[0])          # topmost first: the panel sits above the prompt-bar chip
+        return sorted(out, key=lambda t: t[0])
 
     async def chip_text() -> str:
         try:
@@ -250,8 +252,6 @@ async def apply_flow_settings(page, aspect: str) -> str:
             return False
 
     try:
-        # open the panel by clicking the settings chip in the prompt bar, e.g. "Video · 360p · 8s [] x1"
-        # or "Nano Banana Pro [] x1" (a button whose text ends in x1..x4; the lowest one on the page)
         if not await panel_open():
             try:
                 chip = page.get_by_role("button").filter(has_text=re.compile(r"x[1-4]\s*$")).last
@@ -273,7 +273,7 @@ async def apply_flow_settings(page, aspect: str) -> str:
 
         ok_model = False
         models = await visible_matches(re.compile(r"Nano Banana|Imagen", re.I))
-        if models:                                          # topmost = the dropdown in the panel, not the prompt-bar chip
+        if models:
             current = " ".join((await models[0][1].inner_text()).split())
             if current.lower().endswith(want_model.lower()):
                 ok_model = True
@@ -285,14 +285,13 @@ async def apply_flow_settings(page, aspect: str) -> str:
         ok_count = await click_top(re.compile(r"^\s*x1\s*$"))
         print(f"[stealth] Flow settings: image={ok_mode} model={want_model}:{ok_model} aspect={want}:{ok_aspect} count=x1:{ok_count}")
 
-        # close the panel and make sure it is closed, or Enter will not submit the prompt
         for _ in range(3):
             await page.keyboard.press("Escape")
             await page.wait_for_timeout(500)
             if not await panel_open():
                 break
         if await panel_open():
-            await page.mouse.click(40, 40)                 # click empty space, away from the panel
+            await page.mouse.click(40, 40)
             await page.wait_for_timeout(500)
         print(f"[stealth] Settings panel closed: {not await panel_open()}")
         await page.screenshot(path="debug_settings.png")
@@ -306,7 +305,6 @@ async def apply_flow_settings(page, aspect: str) -> str:
     print(f"[stealth] Prompt-bar settings now read: '{text}'")
     return text
 
-
 class PlaywrightFlowDriver(Driver):
     def __init__(self, selectors: Optional[dict] = None):
         self.cfg = selectors
@@ -316,24 +314,49 @@ class PlaywrightFlowDriver(Driver):
         from playwright.async_api import async_playwright
 
         cfg = self.cfg or load_selectors()
-        profile = _get_or_create_profile(storage_state_path)
+
+        # --- ROTATION: pick a random account ---
+        account_id, profile_path, proxy_url = pick_random_account()
+        profile = _get_or_create_profile(profile_path)
 
         async with async_playwright() as pw:
-            print("🔗 Connecting to existing Chrome instance...")
+            print(f"🚀 Launching Chrome for account: {account_id}")
+
+            launch_kwargs = {
+                "headless": True,
+                "channel": "chrome",
+                "no_viewport": True,
+                "args": [
+                    "--start-maximized",
+                    "--disable-blink-features=AutomationControlled",
+                    "--disable-dev-shm-usage",
+                ],
+                "ignore_default_args": ["--enable-automation"],
+            }
+
+            if proxy_url:
+                parsed = re.match(r"http://([^:]+):([^@]+)@([^:]+):(\d+)", proxy_url)
+                if parsed:
+                    user, passwd, host, port = parsed.groups()
+                    launch_kwargs["proxy"] = {
+                        "server": f"http://{host}:{port}",
+                        "username": user,
+                        "password": passwd,
+                    }
+
             try:
-                browser = await pw.chromium.connect_over_cdp("http://localhost:9222")
-                ctx = browser.contexts[0]
+                ctx = await pw.chromium.launch_persistent_context(profile_path, **launch_kwargs)
+                page = ctx.pages[0] if ctx.pages else await ctx.new_page()
             except Exception as e:
-                raise Retryable(f"Could not connect to Chrome. Is it open with --remote-debugging-port=9222? Error: {e}")
-                
+                raise Retryable(f"Could not launch Chrome with profile {account_id}: {e}")
+
             if profile is not None:
                 try: await ctx.add_init_script(build_stealth_script(profile))
                 except Exception: pass
 
             print("📄 Opening a clean tab to the Flow Dashboard...")
-            page = await ctx.new_page()
             LAST_DEBUG["shots"] = []
-            
+
             try:
                 await page.goto("https://labs.google/fx/tools/flow", wait_until="domcontentloaded", timeout=120000)
                 await page.wait_for_timeout(6000)
@@ -345,7 +368,6 @@ class PlaywrightFlowDriver(Driver):
                 await page.keyboard.press("Control+-")
                 await page.wait_for_timeout(1000)
 
-                # Close popups (Claim credits)
                 try:
                     claim_btn = page.get_by_text("Claim bonus credits").first
                     if await claim_btn.is_visible(timeout=3000):
@@ -364,10 +386,10 @@ class PlaywrightFlowDriver(Driver):
                 if await new_proj_btn.is_visible(timeout=3000):
                     print("[stealth] Detected Dashboard. Clicking 'New project'...")
                     await new_proj_btn.click()
-                    await page.wait_for_timeout(5000) 
+                    await page.wait_for_timeout(5000)
                     print("[stealth] New project loaded.")
                     await diag(page, "new project loaded")
-                # --- FIND AND CLICK PROMPT BOX ---
+
                 print("[stealth] Finding prompt box...")
                 found_box = False
                 locators = [
@@ -379,7 +401,6 @@ class PlaywrightFlowDriver(Driver):
                 ]
                 for i, locator in enumerate(locators):
                     try:
-                        # Increased timeout from 3000 to 15000 (15 seconds)
                         await locator.wait_for(state="visible", timeout=15000)
                         await locator.click(force=True)
                         found_box = True
@@ -389,25 +410,20 @@ class PlaywrightFlowDriver(Driver):
                         pass
 
                 if not found_box:
-                    # Take a screenshot so we can see exactly what the page looks like if it fails
                     await page.screenshot(path="debug_prompt_box_failed.png")
                     raise Retryable("Failed to find the prompt box. Check debug_prompt_box_failed.png")
 
-
-                    
                 bar = await apply_flow_settings(page, job.aspect)
                 await diag(page, "after settings")
                 if re.search(r"\bvideo\b", bar or "", re.I):
                     await keep_debug(page)
                     raise Retryable(f"Flow is in Video mode ('{bar}') and the settings step could not switch it to Image.")
 
-                # --- UPLOAD IMAGES (attachments first, then the single style reference) ---
                 files = [f for f in (job.reference_files or []) if f and os.path.exists(f)]
                 if files:
                     print(f"[stealth] Adding {len(files)} image(s) to the prompt...")
                     uploaded = False
                     try:
-                        # 1) a file input already on the page
                         inp = page.locator("input[type='file']").first
                         if await inp.count() > 0:
                             await inp.set_input_files(files)
@@ -415,7 +431,6 @@ class PlaywrightFlowDriver(Driver):
                     except Exception:
                         uploaded = False
                     if not uploaded:
-                        # 2) click the add-image control, then pick files in the chooser
                         for sel in ("button[aria-label*='Add' i]", "button[aria-label*='Upload' i]",
                                     "button:has-text('add_2')", "button:has-text('Add')"):
                             try:
@@ -441,18 +456,15 @@ class PlaywrightFlowDriver(Driver):
                         raise Retryable(
                             f"Could not add the images in Flow (file inputs on page: {await page.locator(chr(105)+'nput[type=file]').count()}, "
                             f"page text: {str(_st.get('errs'))[:200]}). The step screenshots are logged with the failure.")
-                    await page.wait_for_timeout(8000)   # let the thumbnails finish uploading
+                    await page.wait_for_timeout(8000)
                     await diag(page, "after image upload")
-                    # focus the prompt box again before typing
                     try:
                         await page.locator("div[contenteditable='true']").first.click(force=True)
                     except Exception:
                         pass
 
-                # --- TYPE PROMPT ---
                 print("[stealth] Typing prompt...")
                 await page.wait_for_timeout(500)
-                # Enter submits in Flow, so line breaks must never be typed: flatten them to spaces.
                 flat_prompt = " ".join(job.prompt.split())
                 await page.keyboard.type(flat_prompt, delay=TYPE_DELAY_MS)
                 await page.wait_for_timeout(1500)
@@ -469,7 +481,6 @@ class PlaywrightFlowDriver(Driver):
 
                 typed_len = await _box_len()
                 submitted = False
-                # Enter first (it has worked on every earlier run), then Ctrl+Enter, then the send button by exact name
                 for attempt in ("enter", "ctrl_enter", "button"):
                     try:
                         if attempt == "enter":
@@ -498,11 +509,7 @@ class PlaywrightFlowDriver(Driver):
                     await page.screenshot(path="debug_submit_failed.png")
                     raise Retryable("The prompt stayed in the box; could not submit it. Check debug_submit_failed.png")
 
-                # ==========================================
-                # WAIT FOR IMAGES TO FINISH GENERATING
-                # ==========================================
                 print("[stealth] Waiting for images to fully load (checking for the % indicator)...")
-                
                 image_ready = False
                 _pct_js = '''() => {
                     for (const el of document.querySelectorAll('*')) {
@@ -515,16 +522,15 @@ class PlaywrightFlowDriver(Driver):
                 }'''
                 await diag(page, "submitted (+4s)")
                 started = False
-                for i in range(30):                      # up to 60 s for Flow to start
+                for i in range(30):
                     if await page.evaluate(_pct_js):
                         started = True
                         await diag(page, f"generation started (+{4 + i * 2}s)", shot=False)
                         break
-                    if i == 5:                           # ~15 s after submit
+                    if i == 5:
                         await diag(page, "no progress yet (+15s)")
                     elif i % 5 == 0:
                         await diag(page, f"waiting for progress (+{4 + i * 2}s)", shot=False)
-                    # Flow itself says why it will not generate: read that text instead of waiting blind
                     _st = await flow_page_state(page)
                     _hit = next((e for e in _st.get("errs", []) if _REFUSE_RX.search(e)), None)
                     if _hit:
@@ -542,7 +548,6 @@ class PlaywrightFlowDriver(Driver):
                         "The step screenshots are logged with the failure.")
                 for _ in range(max(1, GENERATION_TIMEOUT_MS // 2000)):
                     await page.wait_for_timeout(2000)
-                    
                     has_percentage = await page.evaluate('''() => {
                         const elements = Array.from(document.querySelectorAll('*'));
                         for (let el of elements) {
@@ -555,46 +560,39 @@ class PlaywrightFlowDriver(Driver):
                         }
                         return false;
                     }''')
-                    
                     if not has_percentage:
                         print("[stealth] Image loading finished (no % found).")
                         image_ready = True
                         break
                     else:
                         print("  -> Images still generating... waiting.")
-                
                 if not image_ready:
                     raise Retryable("Flow did not finish generating in time; not downloading an unfinished or old image.")
 
-                # ==========================================
-                # CLICK IMAGE AND DOWNLOAD (PLAYWRIGHT NATIVE)
-                # ==========================================
                 print("[stealth] Clicking the top-left image to open the overlay...")
                 try:
                     first_img = page.locator("img").first
                     await first_img.click(force=True)
-                    await page.wait_for_timeout(5000) 
+                    await page.wait_for_timeout(5000)
 
                     print("[stealth] Looking for the Download icon in the top right...")
                     download_btn = page.locator("button[aria-label*='Download'], button:has(svg path[d*='M12 15V3'])").first
                     await download_btn.wait_for(state="visible", timeout=15000)
-                    
+
                     print("[stealth] Clicking Download icon...")
-                    
                     async with page.expect_download(timeout=120000) as download_info:
                         await download_btn.click(force=True)
                         await page.wait_for_timeout(3000)
-                        
                         if not download_info.is_done():
                             print("[stealth] First click didn't download, clicking again...")
                             await download_btn.click(force=True)
-                    
+
                     download = await download_info.value
                     print(f"✅ Download caught by Playwright: {download.suggested_filename}")
-                    
+
                     path = await download.path()
                     print(f"[stealth] File saved by Playwright at: {path}")
-                    
+
                     try:
                         print("📦 Attempting to open as ZIP archive...")
                         with zipfile.ZipFile(path, 'r') as z:
@@ -605,7 +603,6 @@ class PlaywrightFlowDriver(Driver):
                                 return (data[:8] == b"\x89PNG\r\n\x1a\n" or data[:3] == b"\xff\xd8\xff"
                                         or (data[:4] == b"RIFF" and data[8:12] == b"WEBP") or data[:6] in (b"GIF87a", b"GIF89a"))
 
-                            # prefer files with an image extension, then anything whose bytes are an image
                             ordered = sorted(names, key=lambda f: 0 if f.lower().endswith(('.png', '.jpg', '.jpeg', '.webp')) else 1)
                             for name in ordered:
                                 data = z.read(name)
@@ -624,13 +621,11 @@ class PlaywrightFlowDriver(Driver):
                     await page.screenshot(path="debug_download_failed.png")
                     raise Retryable("Failed to download the generated image.")
 
-
             except PWTimeout as e:
                 raise Retryable(f"timed out: {str(e)[:120]}")
-                    
+
             finally:
-                await page.close()
-                await browser.close()  # <--- This completely closes the Chrome window
+                await ctx.close()
 
 def aspect_for_size(size: str) -> str:
     m = re.match(r"^(\d+)x(\d+)$", size or "")

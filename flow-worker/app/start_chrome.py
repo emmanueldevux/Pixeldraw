@@ -1,34 +1,43 @@
-import subprocess
+import argparse
+import json
 import os
+import subprocess
 
-# Your proxy credentials
-PROXY_SERVER = "http://45.58.228.230:5902"
-PROXY_USER = "oevhgjkl"
-PROXY_PASS = "1p8uhgi6aev1"
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("account_id")
+    ap.add_argument("--dir", default=os.getenv("ACCOUNTS_DIR", "../accounts"))
+    a = ap.parse_args()
 
-# Path to the Chrome profile we authenticated
-BASE_DIR = os.path.dirname(os.path.abspath(__file__))
-PROFILE_DIR = os.path.join(BASE_DIR, "..", "accounts", "alice_profile")
+    base_dir = os.path.dirname(os.path.abspath(__file__))
+    profile_dir = os.path.abspath(os.path.join(base_dir, a.dir, f"{a.account_id}_profile"))
 
-# The Chrome executable path (update this if your Chrome is installed elsewhere)
-CHROME_PATH = r"C:\Program Files\Google\Chrome\Application\chrome.exe"
+    proxy_file = os.path.join(base_dir, "proxies.json")
+    proxy_url = None
+    if os.path.exists(proxy_file):
+        with open(proxy_file) as f:
+            proxy_map = json.load(f)
+        proxy_url = proxy_map.get(a.account_id)
 
-# The command arguments
-cmd = [
-    CHROME_PATH,
-    "--remote-debugging-port=9222",
-    f"--user-data-dir={PROFILE_DIR}",
-    f"--proxy-server={PROXY_SERVER}",
-    "--no-first-run",
-    "--start-maximized",
-    "https://flow.google.com"
-]
+    chrome_path = r"C:\Program Files\Google\Chrome\Application\chrome.exe"
 
-print("🚀 Launching Chrome with Proxy and Remote Debugging...")
-print(f"📁 Profile: {PROFILE_DIR}")
-print("⚠️  Remember: You may need to enter the proxy username/password in the popup.")
+    cmd = [
+        chrome_path,
+        "--remote-debugging-port=9222",
+        f"--user-data-dir={profile_dir}",
+        "--no-first-run",
+        "--start-maximized",
+        "https://labs.google/fx/tools/flow",
+    ]
 
-# Launch Chrome detached so the terminal doesn't get stuck
-subprocess.Popen(cmd, creationflags=subprocess.CREATE_NEW_CONSOLE)
+    if proxy_url:
+        cmd.append(f"--proxy-server={proxy_url}")
 
-print("✅ Chrome launched! You can now start server.py and send your API requests.")
+    print(f"🚀 Launching Chrome for {a.account_id}")
+    print(f"📁 Profile: {profile_dir}")
+    print(f"🌐 Proxy: {proxy_url or 'NONE'}")
+
+    subprocess.Popen(cmd, creationflags=subprocess.CREATE_NEW_CONSOLE)
+
+if __name__ == "__main__":
+    main()
