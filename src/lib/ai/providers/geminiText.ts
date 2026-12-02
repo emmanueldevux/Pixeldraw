@@ -8,13 +8,16 @@
 // an OpenAI client is expected, and swapping back to OpenAI is a one-line env change
 // (see PROMPT_BRAIN in prepareForFlow).
 //
-// Env: GEMINI_API_KEY (free key from Google AI Studio), GEMINI_TEXT_MODEL (default gemini-2.5-flash).
+// Env: GEMINI_API_KEY (free key from Google AI Studio), GEMINI_TEXT_MODEL (comma-separated list; default gemini-3.5-flash-lite, gemini-3.1-flash-lite, gemini-3.5-flash).
 // ============================================================
 
 type Part = { type: "text"; text: string } | { type: "image_url"; image_url: { url: string } };
 type Msg = { role: string; content: string | Part[] };
 
-const DEFAULT_MODEL = "gemini-2.5-flash";
+// Google retires models for new keys (gemini-2.5-flash already answers 404 "no longer available to new users"),
+// so try a short list in order and remember the one that works. GEMINI_TEXT_MODEL can be a comma-separated list.
+const DEFAULT_MODELS = ["gemini-3.5-flash-lite", "gemini-3.1-flash-lite", "gemini-3.5-flash"];
+let workingModel: string | null = null;
 const MAX_IMAGE_BYTES = 10 * 1024 * 1024;
 
 export function geminiTextConfigured(): boolean {
@@ -40,8 +43,8 @@ async function toInlineData(url: string): Promise<{ mime_type: string; data: str
 export function getGeminiTextClient() {
   const key: string = process.env.GEMINI_API_KEY || "";
   if (!key) throw new Error("GEMINI_API_KEY is not set");
-  const model = process.env.GEMINI_TEXT_MODEL || DEFAULT_MODEL;
-  const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`;
+  const models = (process.env.GEMINI_TEXT_MODEL || "").split(",").map((m) => m.trim()).filter(Boolean);
+  const candidates = models.length ? models : DEFAULT_MODELS;
 
   async function create(body: { messages: Msg[]; max_tokens?: number; temperature?: number }) {
     const contents = await Promise.all(
@@ -56,10 +59,10 @@ export function getGeminiTextClient() {
       }))
     );
 
-    // Gemini 2.5 counts its internal "thinking" against the output limit, so a 60-token JSON answer can come back
+    // Gemini counts its internal "thinking" against the output limit, so a 60-token JSON answer can come back
     // empty. Turn thinking off (these are short, structured answers) and leave generous headroom.
-    const call = (withThinking: boolean) =>
-      fetch(endpoint, {
+    const call = (model: string, withThinking: boolean) =>
+      fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
         method: "POST",
         headers: { "Content-Type": "application/json", "x-goog-api-key": key },
         body: JSON.stringify({
@@ -73,14 +76,27 @@ export function getGeminiTextClient() {
         signal: AbortSignal.timeout(60_000),
       });
 
-    let res = await call(true);
-    if (res.status === 400) res = await call(false); // a model that does not accept thinkingConfig
-    if (!res.ok) throw new Error(`Gemini ${res.status}: ${(await res.text().catch(() => "")).slice(0, 200)}`);
+    const order = workingModel ? [workingModel, ...candidates.filter((m) => m !== workingModel)] : candidates;
+    let lastErr = "no Gemini model configured";
+    for (const model of order) {
+      let res = await call(model, true);
+      if (res.status === 400) res = await call(model, false); // a model that does not accept thinkingConfig
+      if (res.status === 404 || res.status === 429 || res.status === 403) {
+        // retired for new keys / out of free quota / not enabled: try the next model
+        lastErr = `Gemini ${res.status} on ${model}: ${(await res.text().catch(() => "")).slice(0, 160)}`;
+        console.error(`[GEMINI] ${lastErr}`);
+        continue;
+      }
+      if (!res.ok) throw new Error(`Gemini ${res.status} on ${model}: ${(await res.text().catch(() => "")).slice(0, 200)}`);
 
-    const json = (await res.json()) as { candidates?: { content?: { parts?: { text?: string }[] } }[] };
-    const text = (json.candidates?.[0]?.content?.parts || []).map((p) => p.text || "").join("").trim();
-    if (!text) throw new Error("Gemini returned no text (the answer may have been blocked)");
-    return { model, choices: [{ message: { role: "assistant", content: text } }] };
+      const json = (await res.json()) as { candidates?: { content?: { parts?: { text?: string }[] } }[] };
+      const text = (json.candidates?.[0]?.content?.parts || []).map((p) => p.text || "").join("").trim();
+      if (!text) throw new Error(`Gemini ${model} returned no text (the answer may have been blocked)`);
+      if (workingModel !== model) console.log(`[GEMINI] using model ${model}`);
+      workingModel = model;
+      return { model, choices: [{ message: { role: "assistant", content: text } }] };
+    }
+    throw new Error(lastErr);
   }
 
   return { chat: { completions: { create } } };
