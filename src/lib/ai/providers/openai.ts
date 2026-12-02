@@ -17,6 +17,7 @@ import type {
   StyleGuideData,
 } from "@/types";
 import { pickInspiration } from "@/lib/ai/inspiration";
+import { getGeminiTextClient } from "@/lib/ai/providers/geminiText";
 import { pickCreativeDirection, pickVisualSubject } from "@/lib/ai/creativeDirector";
 import { compositeLogo, pickLogoPlacementForComposition, type LogoPosition } from "@/lib/ai/logoComposite";
 import { getFontStyleDescriptor } from "@/lib/fonts";
@@ -903,15 +904,37 @@ export async function prepareForFlow(request: {
     }
   }
 
-  let prompt: string | null = null;
-  if (refs.length > 0 && process.env.OPENAI_API_KEY) {
+  // Which model writes the art-direction prompt (studies the reference, picks layout and subject).
+  // PROMPT_BRAIN=gemini|openai picks the first choice; the other one (if its key is set) is the fallback.
+  // Unset: OpenAI first when it has a key (unchanged), Gemini as the fallback. To go back to OpenAI after
+  // topping up credits, set PROMPT_BRAIN=openai or remove it.
+  const brains: { name: string; client: OpenAI }[] = [];
+  const addBrain = (name: "openai" | "gemini") => {
     try {
-      const r = await prepareStructuredPrompt(getClient(), request.prompt, refs, style, toOpenAISize(request.size),
-        request.platform, request.brandName, request.productImage || null);
-      prompt = r.finalPrompt;
+      if (name === "openai" && process.env.OPENAI_API_KEY) brains.push({ name, client: getClient() });
+      if (name === "gemini" && process.env.GEMINI_API_KEY) brains.push({ name, client: getGeminiTextClient() as unknown as OpenAI });
     } catch (err) {
-      console.error("[FLOW] structured prompt failed, using the standard brand prompt:", err);
+      console.error(`[FLOW] prompt brain '${name}' unavailable:`, err);
     }
+  };
+  const first = (process.env.PROMPT_BRAIN || "").toLowerCase() === "gemini" ? "gemini" : "openai";
+  addBrain(first);
+  addBrain(first === "gemini" ? "openai" : "gemini");
+
+  let prompt: string | null = null;
+  if (refs.length > 0) {
+    for (const brain of brains) {
+      try {
+        const r = await prepareStructuredPrompt(brain.client, request.prompt, refs, style, toOpenAISize(request.size),
+          request.platform, request.brandName, request.productImage || null);
+        prompt = r.finalPrompt;
+        console.log(`[FLOW] prompt written by: ${brain.name}`);
+        break;
+      } catch (err) {
+        console.error(`[FLOW] prompt brain '${brain.name}' failed, trying the next one:`, err);
+      }
+    }
+    if (!prompt) console.error("[FLOW] no prompt brain worked, using the standard brand prompt");
   }
   const structured = !!prompt;
   if (!prompt) prompt = buildStandardPrompt(request.prompt, style) + (request.productImage ? PRODUCT_RULE : "");
