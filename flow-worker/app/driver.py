@@ -435,9 +435,12 @@ class PlaywrightFlowDriver(Driver):
                             except Exception:
                                 await page.keyboard.press("Escape")
                     if not uploaded:
+                        _st = await diag(page, "image upload failed", shot=False)
                         await keep_debug(page)
                         await page.screenshot(path="debug_upload_failed.png")
-                        raise Retryable("Could not add the reference images in Flow. Check debug_upload_failed.png")
+                        raise Retryable(
+                            f"Could not add the images in Flow (file inputs on page: {await page.locator(chr(105)+'nput[type=file]').count()}, "
+                            f"page text: {str(_st.get('errs'))[:200]}). The step screenshots are logged with the failure.")
                     await page.wait_for_timeout(8000)   # let the thumbnails finish uploading
                     await diag(page, "after image upload")
                     # focus the prompt box again before typing
