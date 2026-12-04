@@ -5,7 +5,6 @@
 
 import Link from "next/link";
 import type { ReactNode } from "react";
-import { ArrowRight } from "lucide-react";
 
 type Tool = {
   name: string;
@@ -21,23 +20,21 @@ type Tool = {
 
 const line = "#CDD1D6";
 
+const artCls = "absolute inset-y-0 left-0 h-full w-1/2";
+
 function VoiceArt() {
-  const bars = [14, 30, 52, 24, 66, 40, 18, 48, 28, 12];
+  const bars = [16, 34, 56, 26, 70, 42, 20, 50, 30];
   return (
-    <svg viewBox="0 0 400 200" className="absolute inset-0 h-full w-full" preserveAspectRatio="xMidYMid slice" aria-hidden>
+    <svg viewBox="0 0 200 200" className={artCls} preserveAspectRatio="xMidYMid meet" aria-hidden>
       <g fill="none" stroke={line} strokeWidth="1.5">
-        <circle cx="70" cy="110" r="58" />
-        <circle cx="70" cy="110" r="88" opacity=".6" />
-        <circle cx="70" cy="110" r="118" opacity=".35" />
-      </g>
-      <g fill="#E8EAED" stroke={line} strokeWidth="1.5">
-        {bars.map((h, i) => (
-          <rect key={i} x={28 + i * 15} y={110 - h / 2} width="9" height={h} rx="4.5" />
-        ))}
+        <circle cx="100" cy="100" r="42" />
+        <circle cx="100" cy="100" r="68" opacity=".6" />
+        <circle cx="100" cy="100" r="94" opacity=".3" />
       </g>
       <g fill="#fff" stroke={line} strokeWidth="1.5">
-        <rect x="318" y="26" width="46" height="62" rx="23" />
-        <path d="M306 74c0 22 15 38 35 38s35-16 35-38M341 112v26M322 138h38" fill="none" />
+        {bars.map((h, i) => (
+          <rect key={i} x={48 + i * 11.5} y={100 - h / 2} width="7" height={h} rx="3.5" />
+        ))}
       </g>
     </svg>
   );
@@ -45,30 +42,25 @@ function VoiceArt() {
 
 function ScribeArt() {
   return (
-    <svg viewBox="0 0 400 200" className="absolute inset-0 h-full w-full" preserveAspectRatio="xMidYMid slice" aria-hidden>
-      <g fill="#fff" stroke={line} strokeWidth="1.5">
-        <rect x="40" y="30" width="150" height="130" rx="12" />
-      </g>
+    <svg viewBox="0 0 200 200" className={artCls} preserveAspectRatio="xMidYMid meet" aria-hidden>
+      <rect x="40" y="36" width="120" height="128" rx="12" fill="#fff" stroke={line} strokeWidth="1.5" />
       <g stroke={line} strokeWidth="6" strokeLinecap="round">
-        <path d="M62 62h106M62 86h80M62 110h98M62 134h50" />
+        <path d="M60 68h80M60 92h62M60 116h76M60 140h40" />
       </g>
-      <path d="M215 95c20-18 40 18 60 0s40 18 60 0" fill="none" stroke={line} strokeWidth="3" strokeLinecap="round" />
     </svg>
   );
 }
 
 function TranslateArt() {
   return (
-    <svg viewBox="0 0 400 200" className="absolute inset-0 h-full w-full" preserveAspectRatio="xMidYMid slice" aria-hidden>
+    <svg viewBox="0 0 200 200" className={artCls} preserveAspectRatio="xMidYMid meet" aria-hidden>
       <g fill="#fff" stroke={line} strokeWidth="1.5">
-        <rect x="36" y="36" width="120" height="84" rx="14" />
-        <rect x="236" y="76" width="120" height="84" rx="14" />
+        <rect x="22" y="40" width="92" height="66" rx="12" />
+        <rect x="86" y="100" width="92" height="66" rx="12" />
       </g>
-      <g fill="#E8EAED" stroke={line} strokeWidth="1.5">
-        <path d="M70 120l-12 24 32-24z" />
-        <path d="M322 160l12 24-32-24z" />
+      <g fill="none" stroke={line} strokeWidth="5" strokeLinecap="round">
+        <path d="M42 62h40M42 82h26M106 122h40M106 142h26" />
       </g>
-      <path d="M170 78h50m-14-14l14 14-14 14M226 118h-50m14-14l-14 14 14 14" fill="none" stroke={line} strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" />
     </svg>
   );
 }
@@ -116,52 +108,42 @@ const TOOLS: Tool[] = [
 function Card({ t }: { t: Tool }) {
   const live = !!t.href;
   const body = (
-    <div className="rounded-[28px] bg-white/70 p-2 shadow-sm ring-1 ring-black/[0.03]">
-      <div className="overflow-hidden rounded-[22px] border border-gray-200 bg-white">
-        <div className="relative h-44 bg-[#F4F4F5]">
-          {t.art}
-          <p className="absolute right-6 top-1/2 -translate-y-1/2 text-right text-[22px] font-medium leading-tight text-gray-900 sm:text-2xl">{t.headline}</p>
-          <div
-            className="absolute -bottom-6 left-5 flex h-14 w-14 items-center justify-center rounded-2xl border-4 border-white"
-            style={{ background: t.accent }}
-          >
-            {t.logo}
-          </div>
+    <div className="flex flex-col gap-3.5 text-left">
+      <div className="relative aspect-video w-full overflow-hidden rounded-[14px] border border-[#E3E3E6] bg-[#EFEFF1] transition-colors group-hover:bg-[#EAEAED]">
+        {t.art}
+        <p className="absolute inset-y-0 right-0 flex w-1/2 items-center pr-6 text-[clamp(18px,2vw,26px)] font-medium leading-tight tracking-[-0.01em] text-gray-900">
+          <span>{t.headline}</span>
+        </p>
+      </div>
+      <div className="flex items-start gap-3 px-1">
+        <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl" style={{ background: t.accent }}>
+          {t.logo}
         </div>
-        <div className="px-5 pb-5 pt-9">
-          <div className="flex items-center gap-2">
-            <h3 className="text-xl font-semibold text-gray-900">{t.name}</h3>
-            <span className="rounded-md bg-gray-100 px-2 py-0.5 text-xs font-medium text-gray-500">{t.tag}</span>
+        <div className="min-w-0 flex-1">
+          <div className="flex flex-wrap items-center gap-2">
+            <h3 className="text-[17px] font-semibold tracking-[-0.01em] text-[#18181B]">{t.name}</h3>
+            <span className={`rounded-md px-2 py-0.5 text-xs font-medium ${live ? "bg-gray-100 text-gray-500" : "bg-amber-50 text-amber-600"}`}>{t.tag}</span>
           </div>
-          <p className="mt-2 text-sm leading-relaxed text-gray-500">{t.description}</p>
-        </div>
-        <div className="flex items-center justify-between border-t border-gray-200 px-5 py-4">
-          <span
-            className={`inline-flex h-10 items-center gap-1.5 rounded-xl border px-4 text-sm font-medium shadow-sm ${
-              live ? "border-gray-200 bg-white text-gray-900 group-hover:bg-gray-50" : "border-gray-100 bg-gray-50 text-gray-400"
-            }`}
-          >
-            {live ? <>Open <ArrowRight size={14} /></> : "Soon"}
-          </span>
-          <span className="text-sm text-gray-500">{t.stat}</span>
+          <p className="mt-1 text-sm leading-relaxed text-gray-500">{t.description}</p>
+          <p className="mt-2 text-xs text-gray-400">{t.stat}</p>
         </div>
       </div>
     </div>
   );
   return live ? (
-    <Link href={t.href!} className="group block transition-transform hover:-translate-y-0.5">{body}</Link>
+    <Link href={t.href!} className="group block">{body}</Link>
   ) : (
-    <div className="opacity-90">{body}</div>
+    <div className="group cursor-default opacity-70">{body}</div>
   );
 }
 
 export default function FreeToolsPage() {
   return (
-    <div className="h-full w-full overflow-y-auto bg-[#F7F7F8] px-4 py-8 sm:px-8">
-      <div className="mx-auto max-w-5xl">
-        <h1 className="text-2xl font-semibold text-gray-900">Free tools</h1>
+    <div className="h-full w-full overflow-y-auto bg-white">
+      <div className="mx-auto w-full max-w-[1400px] p-6 md:p-8">
+        <h1 className="text-2xl font-semibold tracking-[-0.01em] text-[#18181B]">Free tools</h1>
         <p className="mt-1 text-sm text-gray-500">Small tools that run on our own server. No credits.</p>
-        <div className="mt-8 grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
+        <div className="mt-8 grid grid-cols-[repeat(auto-fill,minmax(320px,1fr))] gap-x-6 gap-y-9">
           {TOOLS.map((t) => <Card key={t.name} t={t} />)}
         </div>
       </div>
