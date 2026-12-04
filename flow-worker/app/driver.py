@@ -663,11 +663,23 @@ class PlaywrightFlowDriver(Driver):
                 try:
                     # --- STEP 1: Find and click the 3-dots menu ---
                     print("[stealth] Step 1: Looking for the 3-dots menu...")
-                    # We look for the 'more_vert' icon which represents the 3 dots
-                    dots_btn = page.locator("button:has-text('more_vert'), button[aria-label*='more' i], button[aria-label*='option' i]").last
                     
+                    # The log showed the exact aria-label is "More options"
+                    dots_btn = page.locator("button[aria-label='More options']").last
+                    
+                    # We must hover over the image first so the UI controls (including the 3 dots) fade in
+                    print("[stealth] Hovering over the generated image to reveal UI controls...")
                     try:
-                        await dots_btn.wait_for(state="visible", timeout=15000)
+                        # Find the large generated image to hover over
+                        img = page.locator("img").last
+                        await img.hover()
+                        await page.wait_for_timeout(1000)
+                    except Exception as e:
+                        print(f"[stealth] Hover failed (proceeding anyway): {e}")
+
+                    try:
+                        # Wait for the dots to become visible, forcing the click if Angular's animation overlays it
+                        await dots_btn.wait_for(state="visible", timeout=10000)
                         await dots_btn.click(force=True)
                     except Exception as e:
                         await page.screenshot(path="debug_step1_dots_failed.png")
@@ -677,7 +689,6 @@ class PlaywrightFlowDriver(Driver):
                     
                     # --- STEP 2: Find and click "Download" ---
                     print("[stealth] Step 2: Looking for the 'Download' menu item...")
-                    # We find the exact text "Download" inside the open menu
                     download_option = page.locator("text='Download'").first
                     
                     try:
@@ -691,7 +702,6 @@ class PlaywrightFlowDriver(Driver):
                     
                     # --- STEP 3: Find and click "2K" ---
                     print("[stealth] Step 3: Looking for the '2K' submenu option...")
-                    # We find the exact text "2K" inside the submenu
                     two_k_option = page.locator("text='2K'").first
                     
                     try:
@@ -704,7 +714,6 @@ class PlaywrightFlowDriver(Driver):
                     print("[stealth] Step 4: Clicking '2K' and waiting for download...")
                     async with page.expect_download(timeout=20000) as download_info:
                         await two_k_option.click(force=True)
-                        # We do NOT wait here, we immediately wait for the download to start
 
                     download = await download_info.value
                     print(f"✅ Download caught by Playwright: {download.suggested_filename}")
