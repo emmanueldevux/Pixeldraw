@@ -82,6 +82,16 @@ export default function VoxaPage() {
   const [current, setCurrent] = useState<Clip | null>(null);
   const [fresh, setFresh] = useState(false);
   const [rightOpen, setRightOpen] = useState(false);
+  const [elapsed, setElapsed] = useState(0);
+  const [estimate, setEstimate] = useState(60);
+
+  useEffect(() => {
+    if (!busy) { setElapsed(0); return; }
+    const t0 = Date.now();
+    const id = setInterval(() => setElapsed((Date.now() - t0) / 1000), 250);
+    return () => clearInterval(id);
+  }, [busy]);
+
   const [tab, setTab] = useState<"voices" | "settings" | "history">("voices");
   const [voices, setVoices] = useState<Voice[]>([]);
   const [voicesErr, setVoicesErr] = useState("");
@@ -166,6 +176,7 @@ export default function VoxaPage() {
   async function generate() {
     const input = text.trim();
     if (!input || busy) return;
+    setEstimate(45 + input.length / 8);
     setBusy(true);
     setError("");
     const started = Date.now();
@@ -243,7 +254,21 @@ export default function VoxaPage() {
               </div>
             </div>
 
-            {busy && <p className="text-center text-sm text-gray-500">The first clip after a restart can take a minute.</p>}
+            {busy && (
+              <div className="rounded-2xl border border-gray-200 bg-white p-4 shadow-sm">
+                <div className="mb-2 flex items-center justify-between text-sm">
+                  <span className="font-medium text-gray-900">Creating your audio…</span>
+                  <span className="tabular-nums text-gray-500">{Math.round(elapsed)}s</span>
+                </div>
+                <div className="h-2 w-full overflow-hidden rounded-full bg-gray-100">
+                  <div
+                    className="h-full rounded-full bg-gray-900 transition-[width] duration-300 ease-out"
+                    style={{ width: `${Math.min(95, (1 - Math.exp(-elapsed / estimate)) * 100)}%` }}
+                  />
+                </div>
+                <p className="mt-2 text-xs text-gray-500">Usually about {Math.round(estimate)} seconds for this script. The first clip after a quiet spell takes longer.</p>
+              </div>
+            )}
             {error && <p className="rounded-xl border border-red-100 bg-red-50 px-3 py-2 text-sm text-red-600">{error}</p>}
             {current && <Player clip={current} autoPlay={fresh} />}
           </div>
