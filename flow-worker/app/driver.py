@@ -619,12 +619,6 @@ class PlaywrightFlowDriver(Driver):
                         f"See debug_submit_failed.png")
 
                 # --- FIX 4: robust wait — % gone AND a real finished <img> present ---
-                # The old loop only checked for a "%" text node, which Flow
-                # renders in ways the naive regex missed, so it exited while the
-                # card was still at 10%. Now we require BOTH signals:
-                #   - no visible "%" anywhere
-                #   - at least one <img> with http(s) src and naturalWidth > 0
-                # and we log each tick so the log shows exactly what the page did.
                 print("[stealth] Waiting for generation to finish (%% + image signals)...")
                 image_ready = False
                 deadline_s = max(30, GENERATION_TIMEOUT_MS // 1000)
@@ -665,28 +659,52 @@ class PlaywrightFlowDriver(Driver):
                         f"See debug_generation_timeout.png")
                 print("[stealth] Generation finished. Opening overlay...")
 
-                print("[stealth] Clicking the top-left image to open the overlay...")
+                print("[stealth] Starting robust 3-dots menu download sequence...")
                 try:
-                    first_img = page.locator("img").first
-                    await first_img.click(force=True)
-                    await page.wait_for_timeout(5000)
+                    # --- STEP 1: Find and click the 3-dots menu ---
+                    print("[stealth] Step 1: Looking for the 3-dots menu...")
+                    # We look for the 'more_vert' icon which represents the 3 dots
+                    dots_btn = page.locator("button:has-text('more_vert'), button[aria-label*='more' i], button[aria-label*='option' i]").last
                     
-                    # --- ADD THIS LINE ---
-                    await page.screenshot(path="debug_overlay_open.png")
-                    # ---------------------
-
-                    print("[stealth] Looking for the Download icon in the top right...")
+                    try:
+                        await dots_btn.wait_for(state="visible", timeout=15000)
+                        await dots_btn.click(force=True)
+                    except Exception as e:
+                        await page.screenshot(path="debug_step1_dots_failed.png")
+                        raise Exception(f"Could not find or click the 3-dots menu: {e}")
                     
-                    download_btn = page.locator("button[aria-label*='Download'], button:has(svg path[d*='M12 15V3'])").first
-                    await download_btn.wait_for(state="visible", timeout=15000)
-
-                    print("[stealth] Clicking Download icon...")
-                    async with page.expect_download(timeout=120000) as download_info:
-                        await download_btn.click(force=True)
-                        await page.wait_for_timeout(3000)
-                        if not download_info.is_done():
-                            print("[stealth] First click didn't download, clicking again...")
-                            await download_btn.click(force=True)
+                    await page.wait_for_timeout(1500) # Let menu animate in
+                    
+                    # --- STEP 2: Find and click "Download" ---
+                    print("[stealth] Step 2: Looking for the 'Download' menu item...")
+                    # We find the exact text "Download" inside the open menu
+                    download_option = page.locator("text='Download'").first
+                    
+                    try:
+                        await download_option.wait_for(state="visible", timeout=5000)
+                        await download_option.click(force=True)
+                    except Exception as e:
+                        await page.screenshot(path="debug_step2_download_failed.png")
+                        raise Exception(f"Could not find or click 'Download' in the menu: {e}")
+                        
+                    await page.wait_for_timeout(1500) # Let submenu animate in
+                    
+                    # --- STEP 3: Find and click "2K" ---
+                    print("[stealth] Step 3: Looking for the '2K' submenu option...")
+                    # We find the exact text "2K" inside the submenu
+                    two_k_option = page.locator("text='2K'").first
+                    
+                    try:
+                        await two_k_option.wait_for(state="visible", timeout=5000)
+                    except Exception as e:
+                        await page.screenshot(path="debug_step3_2k_failed.png")
+                        raise Exception(f"Could not find '2K' in the submenu: {e}")
+                    
+                    # --- STEP 4: Catch the download ---
+                    print("[stealth] Step 4: Clicking '2K' and waiting for download...")
+                    async with page.expect_download(timeout=20000) as download_info:
+                        await two_k_option.click(force=True)
+                        # We do NOT wait here, we immediately wait for the download to start
 
                     download = await download_info.value
                     print(f"✅ Download caught by Playwright: {download.suggested_filename}")
@@ -719,8 +737,8 @@ class PlaywrightFlowDriver(Driver):
 
                 except Exception as e:
                     print(f"❌ Failed to click and download image: {e}")
-                    await page.screenshot(path="debug_download_failed.png")
-                    raise Retryable("Failed to download the generated image.")
+                    await page.screenshot(path="debug_download_failed_general.png")
+                    raise Retryable(f"Failed to download the generated image: {e}")
 
             except PWTimeout as e:
                 raise Retryable(f"timed out: {str(e)[:120]}")
