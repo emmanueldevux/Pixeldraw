@@ -266,3 +266,4 @@ PRJ-0012 · 2026-11-16 · check-worlds.mjs now also (a) requires every world lis
 - PRJ: chat client no longer falls back to reference-less /generate-image for Nano Banana (caused generic images); skipped in FLOW_MANUAL
 PRJ: Free tools Voice Studio page redesigned like /ai (docked prompt, Settings/Files sidebar, drawer on mobile)
 PRJ: Free tools page is now a card grid (Voxa live, Scribe/Lingo coming soon); Voice Studio moved to /free-tools/voice
+PRJ: Voxa page reworked as a voice interface (script editor, waveform player, Settings/History sidebar), no chat
