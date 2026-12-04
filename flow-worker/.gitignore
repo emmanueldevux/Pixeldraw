@@ -11,3 +11,4 @@ __pycache__/
 *.html
 debug_*
 .pytest_cache/
+profiles.zip
