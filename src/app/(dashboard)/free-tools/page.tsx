@@ -1,232 +1,168 @@
 "use client";
 
-// Free tools: Voice Studio, laid out like the AI Studio page (chat in the middle,
-// Settings / Files on the right, a drawer below lg).
+// Free tools: a grid of tool cards. Each card has an illustrated banner, a logo badge,
+// a name, a tag, a description and an action.
 
-import { useEffect, useRef, useState } from "react";
-import { Loader2, Mic, SlidersHorizontal, X, Download, Send } from "lucide-react";
+import Link from "next/link";
+import type { ReactNode } from "react";
+import { ArrowRight } from "lucide-react";
 
-type Status = "checking" | "online" | "offline" | "off";
-type Clip = { id: string; text: string; url: string; format: string; speed: number; seconds: number };
+type Tool = {
+  name: string;
+  tag: string;
+  headline: ReactNode;
+  description: string;
+  href?: string;
+  stat: string;
+  accent: string;
+  logo: ReactNode;
+  art: ReactNode;
+};
+
+const line = "#CDD1D6";
+
+function VoiceArt() {
+  const bars = [14, 30, 52, 24, 66, 40, 18, 48, 28, 12];
+  return (
+    <svg viewBox="0 0 400 200" className="absolute inset-0 h-full w-full" preserveAspectRatio="xMidYMid slice" aria-hidden>
+      <g fill="none" stroke={line} strokeWidth="1.5">
+        <circle cx="70" cy="110" r="58" />
+        <circle cx="70" cy="110" r="88" opacity=".6" />
+        <circle cx="70" cy="110" r="118" opacity=".35" />
+      </g>
+      <g fill="#E8EAED" stroke={line} strokeWidth="1.5">
+        {bars.map((h, i) => (
+          <rect key={i} x={28 + i * 15} y={110 - h / 2} width="9" height={h} rx="4.5" />
+        ))}
+      </g>
+      <g fill="#fff" stroke={line} strokeWidth="1.5">
+        <rect x="318" y="26" width="46" height="62" rx="23" />
+        <path d="M306 74c0 22 15 38 35 38s35-16 35-38M341 112v26M322 138h38" fill="none" />
+      </g>
+    </svg>
+  );
+}
+
+function ScribeArt() {
+  return (
+    <svg viewBox="0 0 400 200" className="absolute inset-0 h-full w-full" preserveAspectRatio="xMidYMid slice" aria-hidden>
+      <g fill="#fff" stroke={line} strokeWidth="1.5">
+        <rect x="40" y="30" width="150" height="130" rx="12" />
+      </g>
+      <g stroke={line} strokeWidth="6" strokeLinecap="round">
+        <path d="M62 62h106M62 86h80M62 110h98M62 134h50" />
+      </g>
+      <path d="M215 95c20-18 40 18 60 0s40 18 60 0" fill="none" stroke={line} strokeWidth="3" strokeLinecap="round" />
+    </svg>
+  );
+}
+
+function TranslateArt() {
+  return (
+    <svg viewBox="0 0 400 200" className="absolute inset-0 h-full w-full" preserveAspectRatio="xMidYMid slice" aria-hidden>
+      <g fill="#fff" stroke={line} strokeWidth="1.5">
+        <rect x="36" y="36" width="120" height="84" rx="14" />
+        <rect x="236" y="76" width="120" height="84" rx="14" />
+      </g>
+      <g fill="#E8EAED" stroke={line} strokeWidth="1.5">
+        <path d="M70 120l-12 24 32-24z" />
+        <path d="M322 160l12 24-32-24z" />
+      </g>
+      <path d="M170 78h50m-14-14l14 14-14 14M226 118h-50m14-14l-14 14 14 14" fill="none" stroke={line} strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  );
+}
+
+const Logo = ({ children }: { children: ReactNode }) => (
+  <svg viewBox="0 0 24 24" className="h-7 w-7" fill="none" stroke="#111" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+    {children}
+  </svg>
+);
+
+const TOOLS: Tool[] = [
+  {
+    name: "Voxa",
+    tag: "Voice studio",
+    headline: (<>Fast <mark className="rounded-md bg-[#D9FF7A] px-1">voice</mark><br />generator.</>),
+    description: "Turn any script into natural speech. Pick a voice, set the speed and download the clip.",
+    href: "/free-tools/voice",
+    stat: "Free · runs on our server",
+    accent: "#D9FF7A",
+    logo: <Logo><path d="M4 10v4M8 6v12M12 3v18M16 8v8M20 11v2" /></Logo>,
+    art: <VoiceArt />,
+  },
+  {
+    name: "Scribe",
+    tag: "Coming soon",
+    headline: (<>Speech to <mark className="rounded-md bg-[#BFE3FF] px-1">text</mark><br />in seconds.</>),
+    description: "Upload audio or video and get a clean transcript you can copy or export.",
+    stat: "Whisper models ready",
+    accent: "#BFE3FF",
+    logo: <Logo><rect x="5" y="3" width="14" height="18" rx="2" /><path d="M9 8h6M9 12h6M9 16h3" /></Logo>,
+    art: <ScribeArt />,
+  },
+  {
+    name: "Lingo",
+    tag: "Coming soon",
+    headline: (<>Translate in <mark className="rounded-md bg-[#FFD3E0] px-1">200</mark><br />languages.</>),
+    description: "Paste text, pick a language and get a translation you can send straight to Voxa.",
+    stat: "NLLB model ready",
+    accent: "#FFD3E0",
+    logo: <Logo><path d="M3 5h10M8 3v2M5 5c1 4 4 7 8 8M11 5c-1 4-4 7-8 8M14 21l4-10 4 10M15.5 18h5" /></Logo>,
+    art: <TranslateArt />,
+  },
+];
+
+function Card({ t }: { t: Tool }) {
+  const live = !!t.href;
+  const body = (
+    <div className="rounded-[28px] bg-white/70 p-2 shadow-sm ring-1 ring-black/[0.03]">
+      <div className="overflow-hidden rounded-[22px] border border-gray-200 bg-white">
+        <div className="relative h-44 bg-[#F4F4F5]">
+          {t.art}
+          <p className="absolute right-6 top-1/2 -translate-y-1/2 text-right text-[22px] font-medium leading-tight text-gray-900 sm:text-2xl">{t.headline}</p>
+          <div
+            className="absolute -bottom-6 left-5 flex h-14 w-14 items-center justify-center rounded-2xl border-4 border-white"
+            style={{ background: t.accent }}
+          >
+            {t.logo}
+          </div>
+        </div>
+        <div className="px-5 pb-5 pt-9">
+          <div className="flex items-center gap-2">
+            <h3 className="text-xl font-semibold text-gray-900">{t.name}</h3>
+            <span className="rounded-md bg-gray-100 px-2 py-0.5 text-xs font-medium text-gray-500">{t.tag}</span>
+          </div>
+          <p className="mt-2 text-sm leading-relaxed text-gray-500">{t.description}</p>
+        </div>
+        <div className="flex items-center justify-between border-t border-gray-200 px-5 py-4">
+          <span
+            className={`inline-flex h-10 items-center gap-1.5 rounded-xl border px-4 text-sm font-medium shadow-sm ${
+              live ? "border-gray-200 bg-white text-gray-900 group-hover:bg-gray-50" : "border-gray-100 bg-gray-50 text-gray-400"
+            }`}
+          >
+            {live ? <>Open <ArrowRight size={14} /></> : "Soon"}
+          </span>
+          <span className="text-sm text-gray-500">{t.stat}</span>
+        </div>
+      </div>
+    </div>
+  );
+  return live ? (
+    <Link href={t.href!} className="group block transition-transform hover:-translate-y-0.5">{body}</Link>
+  ) : (
+    <div className="opacity-90">{body}</div>
+  );
+}
 
 export default function FreeToolsPage() {
-  const [status, setStatus] = useState<Status>("checking");
-  const [text, setText] = useState("");
-  const [speed, setSpeed] = useState(1);
-  const [format, setFormat] = useState("mp3");
-  const [voice, setVoice] = useState("default");
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
-  const [clips, setClips] = useState<Clip[]>([]);
-  const [rightOpen, setRightOpen] = useState(false);
-  const [tab, setTab] = useState<"settings" | "files">("settings");
-  const scrollRef = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    fetch("/api/tools/voice")
-      .then((r) => r.json())
-      .then((j) => setStatus(!j.configured ? "off" : j.ok ? "online" : "offline"))
-      .catch(() => setStatus("offline"));
-  }, []);
-
-  useEffect(() => {
-    scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight, behavior: "smooth" });
-  }, [clips.length, busy]);
-
-  async function generate() {
-    const input = text.trim();
-    if (!input || busy) return;
-    setBusy(true);
-    setError("");
-    const started = Date.now();
-    try {
-      const r = await fetch("/api/tools/voice", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ input, speed, format, voice }),
-      });
-      if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || "Something went wrong");
-      const url = URL.createObjectURL(await r.blob());
-      setClips((c) => [...c, { id: String(Date.now()), text: input, url, format, speed, seconds: Math.round((Date.now() - started) / 1000) }]);
-      setText("");
-      setStatus("online");
-    } catch (e) {
-      setError(e instanceof Error ? e.message : "Something went wrong");
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  const dot = status === "online" ? "bg-green-500" : status === "checking" ? "bg-gray-300" : "bg-red-500";
-  const label = { checking: "Checking…", online: "Online", offline: "Offline or starting", off: "Not configured" }[status];
-
   return (
-    <div className="flex h-full w-full flex-col overflow-hidden bg-[#FAFAFA] font-sans">
-      <header className="flex shrink-0 items-center justify-between border-b border-gray-200 bg-white px-4 py-3">
-        <div className="flex items-center gap-2">
-          <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-gray-900 text-white">
-            <Mic size={15} />
-          </div>
-          <div>
-            <p className="text-sm font-semibold text-gray-900">Voice Studio</p>
-            <p className="flex items-center gap-1.5 text-xs text-gray-500">
-              <span className={`h-1.5 w-1.5 rounded-full ${dot}`} /> {label}
-            </p>
-          </div>
-        </div>
-        <button
-          type="button"
-          onClick={() => setRightOpen(true)}
-          className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-gray-200 px-2.5 text-xs font-medium text-gray-700 hover:bg-gray-50 lg:hidden"
-        >
-          <SlidersHorizontal size={13} className="text-gray-500" /> Settings
-        </button>
-      </header>
-
-      <div className="flex flex-1 overflow-hidden">
-        {/* MIDDLE */}
-        <div className="relative flex min-w-0 flex-1 flex-col">
-          <div ref={scrollRef} className="flex flex-1 flex-col items-center overflow-y-auto p-4">
-            <div className="w-full max-w-2xl space-y-4 pt-4">
-              {clips.length === 0 && !busy && (
-                <div className="py-16 text-center">
-                  <p className="text-lg font-semibold text-gray-900">Turn text into speech</p>
-                  <p className="mt-1 text-sm text-gray-500">Type a script below. Your clips appear here and in Files.</p>
-                </div>
-              )}
-              {clips.map((c) => (
-                <div key={c.id} className="space-y-2">
-                  <div className="ml-auto max-w-[85%] rounded-2xl rounded-br-md bg-gray-900 px-4 py-2.5 text-sm text-white">{c.text}</div>
-                  <div className="max-w-[85%] rounded-2xl rounded-bl-md border border-gray-200 bg-white p-3">
-                    <audio controls src={c.url} className="w-full" />
-                    <div className="mt-2 flex items-center justify-between text-xs text-gray-500">
-                      <span>{c.format.toUpperCase()} · {c.speed.toFixed(2)}× · made in {c.seconds}s</span>
-                      <a href={c.url} download={`voice-${c.id}.${c.format}`} className="inline-flex items-center gap-1 font-medium text-blue-600">
-                        <Download size={12} /> Download
-                      </a>
-                    </div>
-                  </div>
-                </div>
-              ))}
-              {busy && (
-                <div className="flex max-w-[85%] items-center gap-2 rounded-2xl rounded-bl-md border border-gray-200 bg-white px-4 py-3 text-sm text-gray-500">
-                  <Loader2 size={14} className="animate-spin" /> Generating… the first one can take a minute
-                </div>
-              )}
-              {error && <p className="rounded-xl border border-red-100 bg-red-50 px-3 py-2 text-sm text-red-600">{error}</p>}
-            </div>
-          </div>
-
-          {/* Prompt box, docked */}
-          <div className="shrink-0 bg-[#FAFAFA] px-4 pb-6">
-            <div className="mx-auto w-full max-w-2xl rounded-2xl border border-gray-200 bg-white p-2 shadow-sm">
-              <textarea
-                value={text}
-                onChange={(e) => setText(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) generate();
-                }}
-                maxLength={4096}
-                rows={3}
-                placeholder="Type or paste what should be spoken…  (Ctrl+Enter to generate)"
-                className="w-full resize-none bg-transparent p-2 text-sm outline-none"
-              />
-              <div className="flex items-center justify-between px-1 pb-1">
-                <span className="text-xs text-gray-400">{text.length} / 4096</span>
-                <button
-                  onClick={generate}
-                  disabled={busy || !text.trim() || status === "off"}
-                  className="inline-flex h-9 items-center gap-1.5 rounded-xl bg-gray-900 px-4 text-sm font-semibold text-white disabled:opacity-40"
-                >
-                  {busy ? <Loader2 size={14} className="animate-spin" /> : <Send size={14} />} Generate
-                </button>
-              </div>
-            </div>
-          </div>
-        </div>
-
-        {/* RIGHT SIDEBAR (a drawer below lg) */}
-        {rightOpen && <div className="fixed inset-0 z-40 bg-black/30 lg:hidden" onClick={() => setRightOpen(false)} aria-hidden />}
-        <div
-          className={`fixed inset-x-0 bottom-0 z-50 flex h-[88vh] shrink-0 flex-col rounded-t-2xl border-l border-gray-200 bg-white shadow-2xl transition-transform duration-300 ease-out ${
-            rightOpen ? "translate-y-0" : "pointer-events-none translate-y-full"
-          } lg:pointer-events-auto lg:static lg:z-20 lg:h-full lg:w-[380px] lg:translate-y-0 lg:rounded-none lg:shadow-[-4px_0_24px_rgba(0,0,0,0.02)]`}
-        >
-          <button
-            type="button"
-            onClick={() => setRightOpen(false)}
-            aria-label="Close settings"
-            className="absolute right-3 top-3 z-10 flex h-8 w-8 items-center justify-center rounded-lg text-gray-500 hover:bg-gray-100 lg:hidden"
-          >
-            <X size={16} />
-          </button>
-          <div className="border-b border-gray-100 p-4">
-            <div className="flex rounded-xl border border-gray-200 bg-[#F5F5F7] p-1">
-              {(["settings", "files"] as const).map((t) => (
-                <button
-                  key={t}
-                  onClick={() => setTab(t)}
-                  className={`flex-1 rounded-lg py-2 text-sm font-semibold capitalize transition-all ${
-                    tab === t ? "border border-gray-200/50 bg-white text-gray-900 shadow-sm" : "text-gray-500 hover:text-gray-700"
-                  }`}
-                >
-                  {t}
-                </button>
-              ))}
-            </div>
-          </div>
-
-          {tab === "settings" ? (
-            <div className="flex-1 space-y-6 overflow-y-auto p-4">
-              <div>
-                <label className="text-sm font-semibold text-gray-900">Voice</label>
-                <input
-                  value={voice}
-                  onChange={(e) => setVoice(e.target.value)}
-                  className="mt-2 w-full rounded-xl border border-gray-200 px-3 py-2 text-sm outline-none focus:border-blue-400"
-                />
-                <p className="mt-1 text-xs text-gray-500">&ldquo;default&rdquo;, or a saved voice profile ID from VoiceStudio.</p>
-              </div>
-              <div>
-                <div className="flex items-center justify-between">
-                  <label className="text-sm font-semibold text-gray-900">Speed</label>
-                  <span className="text-sm text-gray-500">{speed.toFixed(2)}×</span>
-                </div>
-                <input type="range" min={0.5} max={2} step={0.05} value={speed} onChange={(e) => setSpeed(Number(e.target.value))} className="mt-2 w-full" />
-              </div>
-              <div>
-                <label className="text-sm font-semibold text-gray-900">Format</label>
-                <div className="mt-2 flex gap-2">
-                  {["mp3", "wav"].map((f) => (
-                    <button
-                      key={f}
-                      onClick={() => setFormat(f)}
-                      className={`rounded-lg border px-3 py-1.5 text-sm font-medium ${format === f ? "border-gray-900 bg-gray-900 text-white" : "border-gray-200 text-gray-700"}`}
-                    >
-                      {f.toUpperCase()}
-                    </button>
-                  ))}
-                </div>
-              </div>
-            </div>
-          ) : (
-            <div className="flex-1 space-y-3 overflow-y-auto p-4">
-              {clips.length === 0 ? (
-                <div className="py-10 text-center text-sm text-gray-400">No clips yet.</div>
-              ) : (
-                [...clips].reverse().map((c) => (
-                  <div key={c.id} className="rounded-xl border border-gray-200 p-3">
-                    <p className="line-clamp-2 text-sm text-gray-800">{c.text}</p>
-                    <audio controls src={c.url} className="mt-2 w-full" />
-                    <a href={c.url} download={`voice-${c.id}.${c.format}`} className="mt-2 inline-flex items-center gap-1 text-xs font-medium text-blue-600">
-                      <Download size={12} /> Download
-                    </a>
-                  </div>
-                ))
-              )}
-              {clips.length > 0 && <p className="text-center text-xs text-gray-400">Clips stay until you leave this page.</p>}
-            </div>
-          )}
+    <div className="h-full w-full overflow-y-auto bg-[#F7F7F8] px-4 py-8 sm:px-8">
+      <div className="mx-auto max-w-5xl">
+        <h1 className="text-2xl font-semibold text-gray-900">Free tools</h1>
+        <p className="mt-1 text-sm text-gray-500">Small tools that run on our own server. No credits.</p>
+        <div className="mt-8 grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
+          {TOOLS.map((t) => <Card key={t.name} t={t} />)}
         </div>
       </div>
     </div>
