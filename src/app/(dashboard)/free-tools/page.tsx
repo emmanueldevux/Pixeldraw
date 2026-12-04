@@ -74,7 +74,7 @@ const Logo = ({ children }: { children: ReactNode }) => (
 
 const TOOLS: Tool[] = [
   {
-    name: "Voxa",
+    name: "Voice Engine",
     tag: "Voice studio",
     headline: (<>Fast <mark className="rounded-md bg-[#D9FF7A] px-1">voice</mark><br />generator.</>),
     description: "Turn any script into natural speech. Pick a voice, set the speed and download the clip.",
@@ -98,7 +98,7 @@ const TOOLS: Tool[] = [
     name: "Lingo",
     tag: "Coming soon",
     headline: (<>Translate in <mark className="rounded-md bg-[#FFD3E0] px-1">200</mark><br />languages.</>),
-    description: "Paste text, pick a language and get a translation you can send straight to Voxa.",
+    description: "Paste text, pick a language and get a translation you can send straight to Voice Engine.",
     stat: "NLLB model ready",
     accent: "#FFD3E0",
     logo: <Logo><path d="M3 5h10M8 3v2M5 5c1 4 4 7 8 8M11 5c-1 4-4 7-8 8M14 21l4-10 4 10M15.5 18h5" /></Logo>,

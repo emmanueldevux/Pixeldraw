@@ -276,3 +276,4 @@ PRJ: Voxa script box has a dotted border
 PRJ: Voxa shows an estimated progress bar while creating audio
 PRJ: Voxa header shows the active voice (click to change)
 PRJ: Voxa black download button
+PRJ: Voxa renamed Voice Engine

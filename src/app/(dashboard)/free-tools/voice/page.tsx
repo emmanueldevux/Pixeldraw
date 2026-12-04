@@ -1,6 +1,6 @@
 "use client";
 
-// Voxa: a voice-AI interface. Script editor on the left, a player for the result,
+// Voice Engine: a voice-AI interface. Script editor on the left, a player for the result,
 // Settings / History on the right (a drawer below lg). No chat.
 
 import { useEffect, useRef, useState } from "react";
@@ -70,7 +70,7 @@ function Player({ clip, autoPlay }: { clip: Clip; autoPlay?: boolean }) {
   );
 }
 
-export default function VoxaPage() {
+export default function VoiceEnginePage() {
   const [status, setStatus] = useState<Status>("checking");
   const [text, setText] = useState("");
   const [speed, setSpeed] = useState(1);
@@ -214,7 +214,7 @@ export default function VoxaPage() {
             <svg viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="#111" strokeWidth="2.2" strokeLinecap="round"><path d="M4 10v4M8 6v12M12 3v18M16 8v8M20 11v2" /></svg>
           </div>
           <div>
-            <p className="text-sm font-semibold text-gray-900">Voxa</p>
+            <p className="text-sm font-semibold text-gray-900">Voice Engine</p>
             <p className="flex items-center gap-1.5 text-xs text-gray-500"><span className={`h-1.5 w-1.5 rounded-full ${dot}`} /> {label}</p>
           </div>
         </div>
