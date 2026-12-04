@@ -368,6 +368,12 @@ async function handlePOST(request: Request) {
             console.error("[CHAT] thumbnail generation failed, falling back:", thumbErr);
           }
         }
+        // Nano Banana with a picked template/reference ad: send that image straight to Flow as the style reference.
+        // (The OpenAI ad-pack path below would otherwise swallow it, and if that call fails nothing is left to send.)
+        if (refAd && refs.length === 0 && (imageProvider || process.env.IMAGE_PROVIDER) === "nanobanana") {
+          refs = [refAd];
+          console.log("[CHAT] 📸 Using the picked template as the Nano Banana reference");
+        }
         // No references of the project's own → the project's ad pack (admin reference packs).
         if (!thumbReq && refs.length === 0 && (lookupId || freeChat || refAd) && process.env.OPENAI_API_KEY) {
           const adv = ((loadedBrand?.styleGuide as unknown as { advancedSettings?: { adPackId?: string } } | null)?.advancedSettings) || {};
@@ -405,6 +411,8 @@ async function handlePOST(request: Request) {
               console.log("[CHAT] 📦 Used ad pack", pack.number, "reference", out.refIndex + 1);
             } catch (packErr) {
               console.error("[CHAT] ad pack generation failed, falling back:", packErr);
+              // Don't lose the template the user picked: hand it on as the reference for the normal path.
+              if (refAd && refs.length === 0) refs = [refAd];
             }
           }
         }

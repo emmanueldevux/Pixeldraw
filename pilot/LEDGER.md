@@ -259,3 +259,4 @@ PRJ-0012 · 2026-11-16 · check-worlds.mjs now also (a) requires every world lis
 - Both routes now pass styleGuide/platform/brandName to Flow. Not verified end to end (needs the worker calibrated and an OpenAI key).
 - PRJ: Flow prompt compaction (FLOW_PROMPT_MAX=1800): LLM rewrite w/ reference-fidelity priorities, deterministic fallback; flowBrains() helper
 - PRJ: Voice Studio — Railway service VoiceStudio (private net) + /api/tools/voice proxy + /free-tools page
+- PRJ: chat route keeps the picked template as the Flow reference (Nano Banana skips OpenAI ad pack; pack failure no longer drops it)
