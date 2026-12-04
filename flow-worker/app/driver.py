@@ -522,11 +522,6 @@ class PlaywrightFlowDriver(Driver):
                     await diag(page, "after image upload")
 
                 # --- FIX 1: re-focus the editor immediately before typing ---
-                # The box was clicked once at discovery, but apply_flow_settings()
-                # and (optionally) the upload step both move focus elsewhere
-                # (Escape presses, panel clicks, file chooser). keyboard.type()
-                # sends keys to whatever currently has focus, so we must put
-                # focus back on the contenteditable and verify it landed.
                 box = page.locator("div[contenteditable='true']").first
                 print("[stealth] Re-focusing prompt box before typing...")
                 try:
@@ -545,7 +540,6 @@ class PlaywrightFlowDriver(Driver):
                     return tag === 'TEXTAREA' || tag === 'INPUT';
                 }""")
                 if not focused_ok:
-                    # one retry with a non-forced click (more "real")
                     try:
                         await box.click()
                         await page.wait_for_timeout(300)
@@ -570,8 +564,6 @@ class PlaywrightFlowDriver(Driver):
                 await page.wait_for_timeout(1500)
 
                 # --- FIX 2: verify the text actually landed ---
-                # If typing silently failed (focus raced away, page not ready),
-                # stop here instead of pretending the submit succeeded later.
                 async def _box_len() -> int:
                     try:
                         return len((await box.inner_text()).strip())
@@ -593,10 +585,6 @@ class PlaywrightFlowDriver(Driver):
                 print("[stealth] Clicking generate...")
 
                 # --- FIX 3: submit loop requires positive evidence ---
-                # Original bug: `typed_len == 0` was treated as success, so an
-                # empty box that never received the prompt "submitted fine".
-                # Now an empty box is a hard failure, and "cleared" only counts
-                # when the box previously had real content.
                 submitted = False
                 for attempt in ("enter", "ctrl_enter", "button"):
                     try:
@@ -616,7 +604,6 @@ class PlaywrightFlowDriver(Driver):
                     await page.wait_for_timeout(4000)
                     _after = await _box_len()
                     print(f"[diag] after '{attempt}': box {typed_len} -> {_after} chars", flush=True)
-                    # success = box was actually cleared AND it had real content
                     if typed_len >= 10 and _after < max(10, typed_len // 2):
                         submitted = True
                         print(f"[stealth] Submitted using: {attempt}")
@@ -631,65 +618,52 @@ class PlaywrightFlowDriver(Driver):
                         f"was {typed_len} before submit). enter/ctrl+enter/button all failed. "
                         f"See debug_submit_failed.png")
 
-                print("[stealth] Waiting for images to fully load (checking for the % indicator)...")
+                # --- FIX 4: robust wait — % gone AND a real finished <img> present ---
+                # The old loop only checked for a "%" text node, which Flow
+                # renders in ways the naive regex missed, so it exited while the
+                # card was still at 10%. Now we require BOTH signals:
+                #   - no visible "%" anywhere
+                #   - at least one <img> with http(s) src and naturalWidth > 0
+                # and we log each tick so the log shows exactly what the page did.
+                print("[stealth] Waiting for generation to finish (%% + image signals)...")
                 image_ready = False
-                _pct_js = '''() => {
-                    for (const el of document.querySelectorAll('*')) {
-                        if (el.children.length === 0 && /^\\s*\\d{1,3}\\s*%\\s*$/.test(el.textContent)) {
-                            const st = window.getComputedStyle(el);
-                            if (st.display !== 'none' && st.visibility !== 'hidden') return true;
-                        }
-                    }
-                    return false;
-                }'''
-                await diag(page, "submitted (+4s)")
-                started = False
-                for i in range(30):
-                    if await page.evaluate(_pct_js):
-                        started = True
-                        await diag(page, f"generation started (+{4 + i * 2}s)", shot=False)
-                        break
-                    if i == 5:
-                        await diag(page, "no progress yet (+15s)")
-                    elif i % 5 == 0:
-                        await diag(page, f"waiting for progress (+{4 + i * 2}s)", shot=False)
-                    _st = await flow_page_state(page)
-                    _hit = next((e for e in _st.get("errs", []) if _REFUSE_RX.search(e)), None)
-                    if _hit:
-                        await snap(page, "flow error text")
-                        await keep_debug(page)
-                        raise Retryable(f"Flow showed an error: {_hit[:200]}")
+                deadline_s = max(30, GENERATION_TIMEOUT_MS // 1000)
+                elapsed = 0
+                while elapsed < deadline_s:
                     await page.wait_for_timeout(2000)
-                if not started:
-                    _st = await diag(page, "never started", shot=False)
-                    await keep_debug(page)
-                    await page.screenshot(path="debug_not_started.png")
-                    raise Retryable(
-                        f"Flow never started generating (project empty: {_st.get('emptyProject')}, "
-                        f"prompt box chars: {_st.get('boxLen')}, page text: {str(_st.get('errs'))[:200]}). "
-                        "The step screenshots are logged with the failure.")
-                for _ in range(max(1, GENERATION_TIMEOUT_MS // 2000)):
-                    await page.wait_for_timeout(2000)
-                    has_percentage = await page.evaluate('''() => {
-                        const elements = Array.from(document.querySelectorAll('*'));
-                        for (let el of elements) {
-                            if (el.children.length === 0 && /^\\s*\\d{1,3}\\s*%\\s*$/.test(el.textContent)) {
-                                const style = window.getComputedStyle(el);
-                                if (style.display !== 'none' && style.visibility !== 'hidden') {
-                                    return true;
+                    elapsed += 2
+                    state = await page.evaluate('''() => {
+                        let pct = null;
+                        for (const el of document.querySelectorAll('*')) {
+                            const t = (el.textContent || '').trim();
+                            if (/^\\d{1,3}\\s*%$/.test(t)) {
+                                const st = window.getComputedStyle(el);
+                                const r = el.getBoundingClientRect();
+                                if (st.display !== 'none' && st.visibility !== 'hidden' && r.width > 0) {
+                                    pct = t; break;
                                 }
                             }
                         }
-                        return false;
+                        let doneImg = false;
+                        for (const img of document.querySelectorAll('img')) {
+                            const src = img.getAttribute('src') || '';
+                            if (src.startsWith('http') && img.naturalWidth > 0) { doneImg = true; break; }
+                        }
+                        return { pct, doneImg };
                     }''')
-                    if not has_percentage:
-                        print("[stealth] Image loading finished (no % found).")
+                    if elapsed % 10 == 0 or state['pct'] is None:
+                        print(f"[stealth]   +{elapsed}s: pct={state['pct']!r} doneImg={state['doneImg']}", flush=True)
+                    if state['pct'] is None and state['doneImg']:
                         image_ready = True
                         break
-                    else:
-                        print("  -> Images still generating... waiting.")
                 if not image_ready:
-                    raise Retryable("Flow did not finish generating in time; not downloading an unfinished or old image.")
+                    await keep_debug(page)
+                    await page.screenshot(path="debug_generation_timeout.png")
+                    raise Retryable(
+                        f"Generation did not finish within {deadline_s}s "
+                        f"(last state: pct={state['pct']!r} doneImg={state['doneImg']}). "
+                        f"See debug_generation_timeout.png")
+                print("[stealth] Generation finished. Opening overlay...")
 
                 print("[stealth] Clicking the top-left image to open the overlay...")
                 try:
