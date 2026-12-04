@@ -678,14 +678,29 @@ class PlaywrightFlowDriver(Driver):
                     except Exception as e:
                         print(f"[stealth] Hover failed (proceeding anyway): {e}")
 
-                    try:
-                        # We use force=True because the button exists in the DOM but might 
-                        # have opacity:0 during the fade-in animation. force=True clicks it anyway.
-                        print("[stealth] Clicking the 3-dots menu...")
-                        await dots_btn.click(force=True, timeout=10000)
-                    except Exception as e:
-                        await page.screenshot(path="debug_step1_dots_failed.png")
-                        raise Exception(f"Could not find or click the 3-dots menu: {e}")
+                    # METHOD 1: JavaScript Click
+                    print("[stealth] Method 1: Attempting to click the 3-dots menu via JavaScript...")
+                    clicked = await page.evaluate('''() => {
+                        const buttons = Array.from(document.querySelectorAll('button[aria-label="More options"]'));
+                        if (buttons.length === 0) return false;
+                        buttons[buttons.length - 1].click();
+                        return true;
+                    }''')
+                    
+                    if not clicked:
+                        print("[stealth] Method 1 failed: Could not find button in DOM. Trying Method 2...")
+                        # METHOD 2: Playwright Force Click
+                        try:
+                            dots_btn = page.locator("button[aria-label='More options']").last
+                            await dots_btn.click(force=True, timeout=5000)
+                            print("[stealth] Method 2 succeeded.")
+                        except Exception as e:
+                            await page.screenshot(path="debug_step1_dots_failed.png")
+                            raise Exception(f"Both Methods failed to click 3-dots menu: {e}")
+                    else:
+                        print("[stealth] Method 1 succeeded. Menu should be open.")
+                            
+                    await page.wait_for_timeout(2000) # Wait for menu to animate open
                     
                     await page.wait_for_timeout(1500) # Let menu animate in
                     
