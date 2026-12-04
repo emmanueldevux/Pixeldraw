@@ -5,6 +5,7 @@
 
 import Link from "next/link";
 import type { ReactNode } from "react";
+import { ArrowRight } from "lucide-react";
 
 type Tool = {
   name: string;
@@ -108,42 +109,54 @@ const TOOLS: Tool[] = [
 function Card({ t }: { t: Tool }) {
   const live = !!t.href;
   const body = (
-    <div className="flex flex-col gap-3.5 text-left">
-      <div className="relative aspect-video w-full overflow-hidden rounded-[14px] border border-[#E3E3E6] bg-[#EFEFF1] transition-colors group-hover:bg-[#EAEAED]">
-        {t.art}
-        <p className="absolute inset-y-0 right-0 flex w-1/2 items-center pr-6 text-[clamp(18px,2vw,26px)] font-medium leading-tight tracking-[-0.01em] text-gray-900">
-          <span>{t.headline}</span>
-        </p>
-      </div>
-      <div className="flex items-start gap-3 px-1">
-        <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl" style={{ background: t.accent }}>
-          {t.logo}
-        </div>
-        <div className="min-w-0 flex-1">
-          <div className="flex flex-wrap items-center gap-2">
-            <h3 className="text-[17px] font-semibold tracking-[-0.01em] text-[#18181B]">{t.name}</h3>
-            <span className={`rounded-md px-2 py-0.5 text-xs font-medium ${live ? "bg-gray-100 text-gray-500" : "bg-amber-50 text-amber-600"}`}>{t.tag}</span>
+    <div className="rounded-[26px] bg-white/70 p-1.5 shadow-sm ring-1 ring-black/[0.03]">
+      <div className="overflow-hidden rounded-[20px] border border-gray-200 bg-white">
+        <div className="relative aspect-[16/8] w-full bg-[#F4F4F5]">
+          {t.art}
+          <p className="absolute inset-y-0 right-0 flex w-1/2 items-center pr-5 text-[clamp(17px,1.7vw,24px)] font-medium leading-tight tracking-[-0.01em] text-gray-900">
+            <span>{t.headline}</span>
+          </p>
+          <div
+            className="absolute -bottom-5 left-4 flex h-12 w-12 items-center justify-center rounded-2xl border-[3px] border-white"
+            style={{ background: t.accent }}
+          >
+            {t.logo}
           </div>
-          <p className="mt-1 text-sm leading-relaxed text-gray-500">{t.description}</p>
-          <p className="mt-2 text-xs text-gray-400">{t.stat}</p>
+        </div>
+        <div className="px-4 pb-4 pt-8">
+          <div className="flex items-center gap-2">
+            <h3 className="text-lg font-semibold tracking-[-0.01em] text-gray-900">{t.name}</h3>
+            <span className="rounded-md bg-gray-100 px-2 py-0.5 text-xs font-medium text-gray-500">{t.tag}</span>
+          </div>
+          <p className="mt-1.5 text-sm leading-relaxed text-gray-500">{t.description}</p>
+        </div>
+        <div className="flex items-center justify-between gap-3 border-t border-gray-200 px-4 py-3">
+          <span
+            className={`inline-flex h-9 items-center gap-1.5 rounded-xl border px-3.5 text-sm font-medium shadow-sm ${
+              live ? "border-gray-200 bg-white text-gray-900 group-hover:bg-gray-50" : "border-gray-100 bg-gray-50 text-gray-400"
+            }`}
+          >
+            {live ? <>Open <ArrowRight size={14} /></> : "Soon"}
+          </span>
+          <span className="truncate text-xs text-gray-500">{t.stat}</span>
         </div>
       </div>
     </div>
   );
   return live ? (
-    <Link href={t.href!} className="group block">{body}</Link>
+    <Link href={t.href!} className="group block transition-transform hover:-translate-y-0.5">{body}</Link>
   ) : (
-    <div className="group cursor-default opacity-70">{body}</div>
+    <div className="group cursor-default opacity-90">{body}</div>
   );
 }
 
 export default function FreeToolsPage() {
   return (
-    <div className="h-full w-full overflow-y-auto bg-white">
+    <div className="h-full w-full overflow-y-auto bg-[#F7F7F8]">
       <div className="mx-auto w-full max-w-[1400px] p-6 md:p-8">
         <h1 className="text-2xl font-semibold tracking-[-0.01em] text-[#18181B]">Free tools</h1>
         <p className="mt-1 text-sm text-gray-500">Small tools that run on our own server. No credits.</p>
-        <div className="mt-8 grid grid-cols-[repeat(auto-fill,minmax(320px,1fr))] gap-x-6 gap-y-9">
+        <div className="mt-6 grid grid-cols-[repeat(auto-fill,minmax(320px,1fr))] gap-5">
           {TOOLS.map((t) => <Card key={t.name} t={t} />)}
         </div>
       </div>
