@@ -6,7 +6,8 @@
 
 import { withUsage, applyProjectNegative } from "@/lib/billing/usage";
 import { resolvePack } from "@/lib/designTemplates/store";
-import { generatePackAd } from "@/lib/designTemplates/pack";
+import { generatePackAd, pickReference } from "@/lib/designTemplates/pack";
+import { adjustPick, packRefScores } from "@/lib/learning";
 import { classifySubject, generateThumbnail, isThumbnailRequest, thumbSpec, thumbText } from "@/lib/designTemplates/thumb";
 import { loadContext } from "@/lib/slideshow/context";
 import { adCraftNote, moodFromVoice } from "@/lib/ai/adCraft";
@@ -388,7 +389,21 @@ async function handlePOST(request: Request) {
           const conceptFormat = (response.content.match(/^\s*Concept:\s*(.+)$/im)?.[1] || "").toLowerCase();
           const libFormat = named || AD_FORMATS.find((f) => conceptFormat.includes(f.name.toLowerCase())) || null;
           const formatLayoutText = libFormat ? (composition !== "auto" ? `${libFormat.name} (use its visual idea only; the hook and subline go in the fixed text block described below, not where this layout puts them): ${libFormat.layout}` : `${libFormat.name}: ${libFormat.layout}`) : "the layout in the design notes below (the format the assistant chose); ignore the reference's own layout";
-          if (pack) {
+          // Nano Banana: the template (pack) has several references. Pick the one that fits the request and send it to
+          // Flow as the style reference, instead of calling the OpenAI ad-pack generator (which Flow never uses).
+          const wantsFlow = (imageProvider || process.env.IMAGE_PROVIDER) === "nanobanana";
+          const pickFromPack = async () => {
+            if (!pack || !pack.refImages?.length) return false;
+            let i = await pickReference(pack, `${userAsk}\n${imagePrompt}`.slice(0, 1200), matchHint);
+            if (pack.id && pack.refImages.length > 1) i = adjustPick(i, pack.refImages.length, await packRefScores(pack.id));
+            refs = [pack.refImages[i]];
+            if (pack.id) packUsed = { id: pack.id, refIndex: i };
+            console.log("[CHAT] 📦 Nano Banana: using template reference", i + 1, "of", pack.refImages.length);
+            return true;
+          };
+          if (pack && wantsFlow && (await pickFromPack())) {
+            // refs is set; the normal Flow path takes it from here
+          } else if (pack) {
             const sgAny = loadedBrand?.styleGuide as unknown as Record<string, string | null> | null;
             const sizeFor: Record<string, string> = { instagram_portrait: "1080x1350", facebook_portrait: "1080x1350", linkedin_portrait: "1080x1350", instagram_story: "1080x1920", instagram_reel: "1080x1920", tiktok: "1080x1920", snapchat: "1080x1920", pinterest: "1000x1500", twitter: "1600x900", linkedin_post: "1200x627", facebook: "1200x630", youtube_thumbnail: "1280x720" };
             try {
@@ -413,6 +428,7 @@ async function handlePOST(request: Request) {
               console.error("[CHAT] ad pack generation failed, falling back:", packErr);
               // Don't lose the template the user picked: hand it on as the reference for the normal path.
               if (refAd && refs.length === 0) refs = [refAd];
+              if (refs.length === 0) await pickFromPack().catch(() => false);
             }
           }
         }
