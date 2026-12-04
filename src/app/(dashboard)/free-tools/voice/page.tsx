@@ -225,7 +225,7 @@ export default function VoxaPage() {
                 onKeyDown={(e) => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) generate(); }}
                 maxLength={4096}
                 placeholder="Type or paste what should be spoken…"
-                className="h-64 w-full resize-none rounded-t-2xl bg-transparent p-5 text-base leading-relaxed outline-none"
+                className="!text-gray-900 placeholder:text-gray-400 h-64 w-full resize-none rounded-t-2xl bg-transparent p-5 text-base leading-relaxed outline-none"
               />
               <div className="flex items-center justify-between border-t border-gray-100 px-4 py-3">
                 <div className="flex items-center gap-3 text-xs text-gray-400">
@@ -274,7 +274,7 @@ export default function VoxaPage() {
               {adding ? (
                 <div className="space-y-3 rounded-xl border border-gray-200 p-3">
                   <p className="text-sm font-semibold text-gray-900">{adding === "clone" ? "Clone a voice" : "Design a voice"}</p>
-                  <input value={vName} onChange={(e) => setVName(e.target.value)} placeholder="Voice name" maxLength={60} className="w-full rounded-lg border border-gray-200 px-3 py-2 text-sm outline-none focus:border-gray-400" />
+                  <input value={vName} onChange={(e) => setVName(e.target.value)} placeholder="Voice name" maxLength={60} className="!text-gray-900 placeholder:text-gray-400 w-full rounded-lg border border-gray-200 px-3 py-2 text-sm outline-none focus:border-gray-400" />
                   {adding === "clone" ? (
                     <>
                       <div className="flex gap-2">
@@ -287,11 +287,11 @@ export default function VoxaPage() {
                         </button>
                       </div>
                       {vFile && <p className="flex items-center gap-1 text-xs text-green-600"><Check size={12} /> {vFile.name}</p>}
-                      <textarea value={vText} onChange={(e) => setVText(e.target.value)} rows={3} placeholder="What the sample says (optional, improves quality)" className="w-full resize-none rounded-lg border border-gray-200 px-3 py-2 text-sm outline-none focus:border-gray-400" />
+                      <textarea value={vText} onChange={(e) => setVText(e.target.value)} rows={3} placeholder="What the sample says (optional, improves quality)" className="!text-gray-900 placeholder:text-gray-400 w-full resize-none rounded-lg border border-gray-200 px-3 py-2 text-sm outline-none focus:border-gray-400" />
                       <p className="text-xs text-gray-500">Without a transcript, saving can take over a minute on our CPU server. Use 5 to 30 seconds of clean speech, one person, no music. Only clone voices you have permission to use.</p>
                     </>
                   ) : (
-                    <textarea value={vDesc} onChange={(e) => setVDesc(e.target.value)} rows={3} placeholder="e.g. a warm elderly British storyteller, slightly raspy" className="w-full resize-none rounded-lg border border-gray-200 px-3 py-2 text-sm outline-none focus:border-gray-400" />
+                    <textarea value={vDesc} onChange={(e) => setVDesc(e.target.value)} rows={3} placeholder="e.g. a warm elderly British storyteller, slightly raspy" className="!text-gray-900 placeholder:text-gray-400 w-full resize-none rounded-lg border border-gray-200 px-3 py-2 text-sm outline-none focus:border-gray-400" />
                   )}
                   <div className="flex gap-2">
                     <button onClick={saveVoice} disabled={saving || !vName.trim()} className="inline-flex h-9 flex-1 items-center justify-center gap-1.5 rounded-lg bg-gray-900 text-sm font-semibold text-white disabled:opacity-40">
