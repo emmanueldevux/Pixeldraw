@@ -62,8 +62,8 @@ function Player({ clip, autoPlay }: { clip: Clip; autoPlay?: boolean }) {
       </div>
       <div className="mt-3 flex items-center justify-between text-xs text-gray-500">
         <span>{clip.format.toUpperCase()} · {clip.speed.toFixed(2)}× · made in {clip.seconds}s</span>
-        <a href={clip.url} download={`voxa-${clip.id}.${clip.format}`} className="inline-flex items-center gap-1 font-medium text-gray-900 hover:underline">
-          <Download size={13} /> Download
+        <a href={clip.url} download={`voxa-${clip.id}.${clip.format}`} className="inline-flex h-9 items-center gap-1.5 rounded-xl bg-gray-900 px-4 text-sm font-semibold !text-white hover:bg-gray-700">
+          <Download size={14} /> Download
         </a>
       </div>
     </div>
