@@ -520,21 +520,58 @@ class PlaywrightFlowDriver(Driver):
                             f"page text: {str(_st.get('errs'))[:200]}). The step screenshots are logged with the failure.")
                     await page.wait_for_timeout(8000)
                     await diag(page, "after image upload")
+
+                # --- FIX 1: re-focus the editor immediately before typing ---
+                # The box was clicked once at discovery, but apply_flow_settings()
+                # and (optionally) the upload step both move focus elsewhere
+                # (Escape presses, panel clicks, file chooser). keyboard.type()
+                # sends keys to whatever currently has focus, so we must put
+                # focus back on the contenteditable and verify it landed.
+                box = page.locator("div[contenteditable='true']").first
+                print("[stealth] Re-focusing prompt box before typing...")
+                try:
+                    await box.wait_for(state="visible", timeout=10000)
+                    await box.scroll_into_view_if_needed()
+                    await box.click(force=True)
+                    await page.wait_for_timeout(300)
+                except Exception as e:
+                    print(f"[stealth] Re-focus click failed: {type(e).__name__}: {e}")
+
+                focused_ok = await page.evaluate("""() => {
+                    const el = document.activeElement;
+                    if (!el) return false;
+                    if (el.isContentEditable) return true;
+                    const tag = el.tagName;
+                    return tag === 'TEXTAREA' || tag === 'INPUT';
+                }""")
+                if not focused_ok:
+                    # one retry with a non-forced click (more "real")
                     try:
-                        await page.locator("div[contenteditable='true']").first.click(force=True)
+                        await box.click()
+                        await page.wait_for_timeout(300)
+                        focused_ok = await page.evaluate("""() => {
+                            const el = document.activeElement;
+                            if (!el) return false;
+                            if (el.isContentEditable) return true;
+                            const tag = el.tagName;
+                            return tag === 'TEXTAREA' || tag === 'INPUT';
+                        }""")
                     except Exception:
                         pass
+                if not focused_ok:
+                    await keep_debug(page)
+                    await page.screenshot(path="debug_focus_failed.png")
+                    raise Retryable("Could not focus the prompt box before typing. See debug_focus_failed.png")
+                print("[stealth] Prompt box focused. Typing prompt...")
 
-                print("[stealth] Typing prompt...")
                 await page.wait_for_timeout(500)
                 flat_prompt = " ".join(job.prompt.split())
                 await page.keyboard.type(flat_prompt, delay=TYPE_DELAY_MS)
                 await page.wait_for_timeout(1500)
 
-                await diag(page, "typed, before submit")
-                print("[stealth] Clicking generate...")
-                box = page.locator("div[contenteditable='true']").first
-
+                # --- FIX 2: verify the text actually landed ---
+                # If typing silently failed (focus raced away, page not ready),
+                # stop here instead of pretending the submit succeeded later.
                 async def _box_len() -> int:
                     try:
                         return len((await box.inner_text()).strip())
@@ -542,6 +579,24 @@ class PlaywrightFlowDriver(Driver):
                         return 0
 
                 typed_len = await _box_len()
+                expected_min = max(10, len(flat_prompt) // 2)
+                if typed_len < expected_min:
+                    await diag(page, "typing produced empty box", shot=True)
+                    await keep_debug(page)
+                    await page.screenshot(path="debug_typing_failed.png")
+                    raise Retryable(
+                        f"Typed {len(flat_prompt)} chars but prompt box reads {typed_len} "
+                        f"(expected >= {expected_min}). Focus was lost after re-focus. "
+                        f"See debug_typing_failed.png")
+
+                await diag(page, "typed, before submit")
+                print("[stealth] Clicking generate...")
+
+                # --- FIX 3: submit loop requires positive evidence ---
+                # Original bug: `typed_len == 0` was treated as success, so an
+                # empty box that never received the prompt "submitted fine".
+                # Now an empty box is a hard failure, and "cleared" only counts
+                # when the box previously had real content.
                 submitted = False
                 for attempt in ("enter", "ctrl_enter", "button"):
                     try:
@@ -561,15 +616,20 @@ class PlaywrightFlowDriver(Driver):
                     await page.wait_for_timeout(4000)
                     _after = await _box_len()
                     print(f"[diag] after '{attempt}': box {typed_len} -> {_after} chars", flush=True)
-                    if typed_len == 0 or _after < max(10, typed_len // 2):
+                    # success = box was actually cleared AND it had real content
+                    if typed_len >= 10 and _after < max(10, typed_len // 2):
                         submitted = True
                         print(f"[stealth] Submitted using: {attempt}")
                         break
                 if not submitted:
+                    _final_len = await _box_len()
                     await diag(page, "submit failed", shot=False)
                     await keep_debug(page)
                     await page.screenshot(path="debug_submit_failed.png")
-                    raise Retryable("The prompt stayed in the box; could not submit it. Check debug_submit_failed.png")
+                    raise Retryable(
+                        f"Submit did not clear the prompt box (still {_final_len} chars; "
+                        f"was {typed_len} before submit). enter/ctrl+enter/button all failed. "
+                        f"See debug_submit_failed.png")
 
                 print("[stealth] Waiting for images to fully load (checking for the % indicator)...")
                 image_ready = False
