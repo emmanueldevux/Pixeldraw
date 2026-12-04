@@ -270,3 +270,4 @@ PRJ: Voxa page reworked as a voice interface (script editor, waveform player, Se
 PRJ: Free tools cards restyled like projects page (thumbnail + title below, no text/art overlap)
 PRJ: Voxa voices — pick a voice, clone (upload/record sample + transcript), design from a description, delete; /api/tools/voice/voices proxies VoiceStudio /profiles
 PRJ: Free tools cards back to the framed format with tighter padding/spacing, art and headline no longer overlap
+PRJ: Voxa clone save shows a slow-save hint (server transcribes the sample when no transcript is given)

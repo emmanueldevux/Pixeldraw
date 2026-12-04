@@ -288,14 +288,14 @@ export default function VoxaPage() {
                       </div>
                       {vFile && <p className="flex items-center gap-1 text-xs text-green-600"><Check size={12} /> {vFile.name}</p>}
                       <textarea value={vText} onChange={(e) => setVText(e.target.value)} rows={3} placeholder="What the sample says (optional, improves quality)" className="w-full resize-none rounded-lg border border-gray-200 px-3 py-2 text-sm outline-none focus:border-gray-400" />
-                      <p className="text-xs text-gray-500">Use 5 to 30 seconds of clean speech, one person, no music. Only clone voices you have permission to use.</p>
+                      <p className="text-xs text-gray-500">Without a transcript, saving can take over a minute on our CPU server. Use 5 to 30 seconds of clean speech, one person, no music. Only clone voices you have permission to use.</p>
                     </>
                   ) : (
                     <textarea value={vDesc} onChange={(e) => setVDesc(e.target.value)} rows={3} placeholder="e.g. a warm elderly British storyteller, slightly raspy" className="w-full resize-none rounded-lg border border-gray-200 px-3 py-2 text-sm outline-none focus:border-gray-400" />
                   )}
                   <div className="flex gap-2">
                     <button onClick={saveVoice} disabled={saving || !vName.trim()} className="inline-flex h-9 flex-1 items-center justify-center gap-1.5 rounded-lg bg-gray-900 text-sm font-semibold text-white disabled:opacity-40">
-                      {saving ? <Loader2 size={14} className="animate-spin" /> : null} Save voice
+                      {saving ? <Loader2 size={14} className="animate-spin" /> : null} {saving ? "Saving, up to a minute…" : "Save voice"}
                     </button>
                     <button onClick={() => { setAdding(null); setVoicesErr(""); }} className="h-9 rounded-lg border border-gray-200 px-3 text-sm text-gray-600">Cancel</button>
                   </div>
