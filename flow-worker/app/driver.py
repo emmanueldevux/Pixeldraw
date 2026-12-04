@@ -670,8 +670,13 @@ class PlaywrightFlowDriver(Driver):
                     first_img = page.locator("img").first
                     await first_img.click(force=True)
                     await page.wait_for_timeout(5000)
+                    
+                    # --- ADD THIS LINE ---
+                    await page.screenshot(path="debug_overlay_open.png")
+                    # ---------------------
 
                     print("[stealth] Looking for the Download icon in the top right...")
+                    
                     download_btn = page.locator("button[aria-label*='Download'], button:has(svg path[d*='M12 15V3'])").first
                     await download_btn.wait_for(state="visible", timeout=15000)
 
