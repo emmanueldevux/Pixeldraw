@@ -218,12 +218,25 @@ export default function VoxaPage() {
             <p className="flex items-center gap-1.5 text-xs text-gray-500"><span className={`h-1.5 w-1.5 rounded-full ${dot}`} /> {label}</p>
           </div>
         </div>
-        <button
-          onClick={() => setRightOpen(true)}
-          className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-gray-200 px-2.5 text-xs font-medium text-gray-700 hover:bg-gray-50 lg:hidden"
-        >
-          <SlidersHorizontal size={13} /> Settings
-        </button>
+        <div className="flex items-center gap-2">
+          <button
+            onClick={() => { setTab("voices"); setRightOpen(true); }}
+            title="Change voice"
+            className="inline-flex h-8 max-w-[220px] items-center gap-2 rounded-full border border-gray-200 bg-gray-50 pl-2.5 pr-3 text-xs hover:bg-gray-100"
+          >
+            <Mic size={13} className="shrink-0 text-gray-500" />
+            <span className="text-gray-500">Voice</span>
+            <span className="truncate font-semibold text-gray-900">
+              {voice === "default" ? "Default" : voices.find((v) => v.id === voice)?.name || "Custom"}
+            </span>
+          </button>
+          <button
+            onClick={() => setRightOpen(true)}
+            className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-gray-200 px-2.5 text-xs font-medium text-gray-700 hover:bg-gray-50 lg:hidden"
+          >
+            <SlidersHorizontal size={13} /> Settings
+          </button>
+        </div>
       </header>
 
       <div className="flex flex-1 overflow-hidden">

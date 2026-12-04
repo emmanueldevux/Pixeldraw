@@ -274,3 +274,4 @@ PRJ: Voxa clone save shows a slow-save hint (server transcribes the sample when 
 PRJ: Voxa inputs use dark text
 PRJ: Voxa script box has a dotted border
 PRJ: Voxa shows an estimated progress bar while creating audio
+PRJ: Voxa header shows the active voice (click to change)
