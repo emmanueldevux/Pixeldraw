@@ -5,9 +5,10 @@
 
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
+import { useAuthGate } from "@/components/auth/AuthGate";
 import { Loader2, SlidersHorizontal, X, Download, Play, Pause, Sparkles, ArrowLeft, Trash2, Mic, Upload, Square, Check, Plus } from "lucide-react";
 
-type Status = "checking" | "online" | "offline" | "off";
+type Status = "checking" | "online" | "offline" | "off" | "signin";
 type Voice = { id: string; name: string; kind: string };
 type Clip = { id: string; text: string; url: string; format: string; speed: number; seconds: number };
 
@@ -71,6 +72,7 @@ function Player({ clip, autoPlay }: { clip: Clip; autoPlay?: boolean }) {
 }
 
 export default function VoiceEnginePage() {
+  const { isAuthenticated, requireAuth } = useAuthGate();
   const [status, setStatus] = useState<Status>("checking");
   const [text, setText] = useState("");
   const [speed, setSpeed] = useState(1);
@@ -105,6 +107,7 @@ export default function VoiceEnginePage() {
   const recRef = useRef<MediaRecorder | null>(null);
 
   async function loadVoices() {
+    if (!isAuthenticated) { setVoices([]); setVoicesErr(""); return; }
     try {
       const j = await (await fetch("/api/tools/voice/voices")).json();
       setVoices(j.voices || []);
@@ -114,7 +117,7 @@ export default function VoiceEnginePage() {
     }
   }
 
-  useEffect(() => { loadVoices(); }, []);
+  useEffect(() => { loadVoices(); }, [isAuthenticated]);
 
   async function toggleRecord() {
     if (recording) { recRef.current?.stop(); return; }
@@ -138,6 +141,7 @@ export default function VoiceEnginePage() {
 
   async function saveVoice() {
     if (!adding || saving) return;
+    if (!isAuthenticated) { requireAuth(() => saveVoice()); return; }
     setSaving(true);
     setVoicesErr("");
     try {
@@ -148,6 +152,7 @@ export default function VoiceEnginePage() {
       else f.set("description", vDesc);
       const r = await fetch("/api/tools/voice/voices", { method: "POST", body: f });
       const j = await r.json().catch(() => ({}));
+      if (r.status === 401) { requireAuth(() => saveVoice()); return; }
       if (!r.ok) throw new Error(j.error || "Could not save that voice");
       await loadVoices();
       setVoice(j.voice.id);
@@ -167,15 +172,18 @@ export default function VoiceEnginePage() {
   }
 
   useEffect(() => {
+    if (!isAuthenticated) { setStatus("signin"); return; }
+    setStatus("checking");
     fetch("/api/tools/voice")
       .then((r) => r.json())
       .then((j) => setStatus(!j.configured ? "off" : j.ok ? "online" : "offline"))
       .catch(() => setStatus("offline"));
-  }, []);
+  }, [isAuthenticated]);
 
   async function generate() {
     const input = text.trim();
     if (!input || busy) return;
+    if (!isAuthenticated) { requireAuth(() => generate()); return; }
     setEstimate(45 + input.length / 8);
     setBusy(true);
     setError("");
@@ -186,6 +194,7 @@ export default function VoiceEnginePage() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ input, speed, format, voice }),
       });
+      if (r.status === 401) { requireAuth(() => generate()); return; }
       if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || "Something went wrong");
       const url = URL.createObjectURL(await r.blob());
       const clip = { id: String(Date.now()), text: input, url, format, speed, seconds: Math.round((Date.now() - started) / 1000) };
@@ -200,8 +209,8 @@ export default function VoiceEnginePage() {
     }
   }
 
-  const dot = status === "online" ? "bg-green-500" : status === "checking" ? "bg-gray-300" : "bg-red-500";
-  const label = { checking: "Checking…", online: "Online", offline: "Offline or starting", off: "Not configured" }[status];
+  const dot = status === "online" ? "bg-green-500" : status === "checking" || status === "signin" ? "bg-gray-300" : "bg-red-500";
+  const label = { checking: "Checking…", online: "Online", offline: "Offline or starting", off: "Not configured", signin: "Sign in to use" }[status];
 
   return (
     <div className="flex h-full w-full flex-col overflow-hidden bg-[#FAFAFA]">
@@ -340,8 +349,8 @@ export default function VoiceEnginePage() {
                 </div>
               ) : (
                 <div className="flex gap-2">
-                  <button onClick={() => setAdding("clone")} className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-lg border border-gray-200 bg-gray-100 px-3 py-2 text-sm font-medium text-gray-800 transition-colors hover:bg-gray-200"><Plus size={14} /> Clone voice</button>
-                  <button onClick={() => setAdding("design")} className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-lg border border-gray-200 bg-gray-100 px-3 py-2 text-sm font-medium text-gray-800 transition-colors hover:bg-gray-200"><Sparkles size={14} /> Design voice</button>
+                  <button onClick={() => requireAuth(() => setAdding("clone"))} className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-lg border border-gray-200 bg-gray-100 px-3 py-2 text-sm font-medium text-gray-800 transition-colors hover:bg-gray-200"><Plus size={14} /> Clone voice</button>
+                  <button onClick={() => requireAuth(() => setAdding("design"))} className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-lg border border-gray-200 bg-gray-100 px-3 py-2 text-sm font-medium text-gray-800 transition-colors hover:bg-gray-200"><Sparkles size={14} /> Design voice</button>
                 </div>
               )}
               <p className="pt-1 text-xs font-semibold uppercase tracking-wide text-gray-400">Your voices</p>
