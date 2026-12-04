@@ -8,7 +8,7 @@
 import { brandRulesText } from "@/lib/billing/usage";
 import type { ImageGenerationRequest, ImageGenerationResponse } from "@/types";
 import type { StyleGuideData } from "@/types";
-import { prepareForFlow } from "@/lib/ai/providers/openai";
+import { prepareForFlow, compactFlowPrompt } from "@/lib/ai/providers/openai";
 import { persistDataImage } from "@/lib/storage";
 
 export function flowConfigured(): boolean {
@@ -52,7 +52,7 @@ export async function flowGenerateImage(
   const attachmentUrls = await Promise.all(attachments.map((a) => toCdn(a) as Promise<string>));
   const reference = await toCdn(prepared.reference);
   const rules = brandRulesText();
-  const prompt = rules ? `${prepared.prompt}\n\n${rules}` : prepared.prompt;
+  const prompt = await compactFlowPrompt(rules ? `${prepared.prompt}\n\n${rules}` : prepared.prompt);
   console.log("[FLOW] prompt:", prepared.structured ? "structured (same as OpenAI)" : "standard brand prompt",
     "| attachments:", attachments.length, "| reference:", reference ? "yes" : "no");
 

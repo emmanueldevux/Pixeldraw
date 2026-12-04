@@ -883,6 +883,84 @@ async function pickDesaturatedReference(referenceImages: string[]): Promise<Buff
   return sharp(await refBuffer(u)).modulate({ saturation: 0 }).png().toBuffer();
 }
 
+// Which model writes the art-direction prompt (studies the reference, picks layout and subject).
+// PROMPT_BRAIN=gemini|openai picks the first choice; the other one (if its key is set) is the fallback.
+// Unset: OpenAI first when it has a key (unchanged), Gemini as the fallback. To go back to OpenAI after
+// topping up credits, set PROMPT_BRAIN=openai or remove it.
+function flowBrains(): { name: string; client: OpenAI }[] {
+  const brains: { name: string; client: OpenAI }[] = [];
+  const addBrain = (name: "openai" | "gemini") => {
+    try {
+      if (name === "openai" && process.env.OPENAI_API_KEY) brains.push({ name, client: getClient() });
+      if (name === "gemini" && process.env.GEMINI_API_KEY) brains.push({ name, client: getGeminiTextClient() as unknown as OpenAI });
+    } catch (err) {
+      console.error(`[FLOW] prompt brain '${name}' unavailable:`, err);
+    }
+  };
+  const first = (process.env.PROMPT_BRAIN || "").toLowerCase() === "gemini" ? "gemini" : "openai";
+  addBrain(first);
+  addBrain(first === "gemini" ? "openai" : "gemini");
+  return brains;
+}
+
+// Flow's prompt box takes about 2000 characters, and anything past that is lost. The structured prompt is
+// longer, and its reference-derived rules (typography, layout, surface) sit at the end, so they were dropped.
+const FLOW_PROMPT_MAX = Number(process.env.FLOW_PROMPT_MAX || 1800);
+
+const COMPACT_RULES = (max: number) => `Rewrite this image-generation brief as ONE compact brief of at most ${max - 150} characters.
+Keep, in this order of priority:
+1. The main subject/object, the surface it sits on, and the background, as described.
+2. Lighting, mood and material quality.
+3. Layout: where each element sits and how text is aligned.
+4. Typography: the weight and size of each text level (headline vs subheading vs body), as described.
+5. All text that must appear, VERBATIM, in quotes.
+6. Brand colours as hex codes with where they apply, and that colours in the reference image are ignored.
+7. Constraints: no logo drawn, no extra text.
+Drop repetition, reasons, and emphasis words (CRITICAL, MUST). Plain prose, no markdown, no preamble. Output only the brief.`;
+
+/** Fallback when no brain can compact it: move the long boilerplate rules to the end and cut at a sentence. */
+function trimFlowPrompt(prompt: string, max: number): string {
+  const hex = Array.from(new Set(prompt.match(/#[0-9A-Fa-f]{6}\b/g) || [])).slice(0, 3);
+  const parts = prompt.split(/(?=CRITICAL )/);
+  const boiler = (x: string) => /^CRITICAL (COLOR RULE|— DO NOT DRAW A LOGO)/.test(x);
+  const head = `${hex.length ? `Brand colours only: ${hex.join(", ")} (ignore colours in the reference). ` : ""}No logo, no extra text. `;
+  const body = [...parts.filter((x) => !boiler(x)), ...parts.filter(boiler)].join(" ").replace(/\s+/g, " ").trim();
+  const text = head + body;
+  if (text.length <= max) return text;
+  const cut = text.slice(0, max);
+  const end = Math.max(cut.lastIndexOf(". "), cut.lastIndexOf("\n"));
+  return end > max * 0.6 ? cut.slice(0, end + 1) : cut;
+}
+
+export async function compactFlowPrompt(prompt: string): Promise<string> {
+  const max = FLOW_PROMPT_MAX;
+  if (prompt.length <= max) return prompt;
+  for (const brain of flowBrains()) {
+    try {
+      const r = await brain.client.chat.completions.create({
+        model: process.env.OPENAI_CHAT_MODEL || "gpt-4o-mini",
+        messages: [
+          { role: "system", content: COMPACT_RULES(max) },
+          { role: "user", content: prompt },
+        ],
+        temperature: 0.2,
+        max_tokens: 900,
+      });
+      const out = (r.choices[0]?.message?.content || "").replace(/\s+/g, " ").trim();
+      if (out.length > 200 && out.length <= max) {
+        console.log(`[FLOW] prompt compacted by ${brain.name}: ${prompt.length} -> ${out.length} chars`);
+        return out;
+      }
+      console.warn(`[FLOW] compacted prompt from ${brain.name} was ${out.length} chars (limit ${max}), trying the next option`);
+    } catch (err) {
+      console.error(`[FLOW] prompt compaction by '${brain.name}' failed:`, err);
+    }
+  }
+  const out = trimFlowPrompt(prompt, max);
+  console.log(`[FLOW] prompt trimmed without a brain: ${prompt.length} -> ${out.length} chars`);
+  return out;
+}
+
 export async function prepareForFlow(request: {
   prompt: string;
   size: string;
@@ -904,22 +982,7 @@ export async function prepareForFlow(request: {
     }
   }
 
-  // Which model writes the art-direction prompt (studies the reference, picks layout and subject).
-  // PROMPT_BRAIN=gemini|openai picks the first choice; the other one (if its key is set) is the fallback.
-  // Unset: OpenAI first when it has a key (unchanged), Gemini as the fallback. To go back to OpenAI after
-  // topping up credits, set PROMPT_BRAIN=openai or remove it.
-  const brains: { name: string; client: OpenAI }[] = [];
-  const addBrain = (name: "openai" | "gemini") => {
-    try {
-      if (name === "openai" && process.env.OPENAI_API_KEY) brains.push({ name, client: getClient() });
-      if (name === "gemini" && process.env.GEMINI_API_KEY) brains.push({ name, client: getGeminiTextClient() as unknown as OpenAI });
-    } catch (err) {
-      console.error(`[FLOW] prompt brain '${name}' unavailable:`, err);
-    }
-  };
-  const first = (process.env.PROMPT_BRAIN || "").toLowerCase() === "gemini" ? "gemini" : "openai";
-  addBrain(first);
-  addBrain(first === "gemini" ? "openai" : "gemini");
+  const brains = flowBrains();
 
   let prompt: string | null = null;
   if (refs.length > 0) {
