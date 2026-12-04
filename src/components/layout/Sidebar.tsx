@@ -99,7 +99,7 @@ export default function Sidebar({ isOpen, onClose, user }: SidebarProps) {
             <div className="w-8 h-8 bg-brand-500 rounded-lg flex items-center justify-center">
               <Sparkles size={18} className="text-white" />
             </div>
-            <span className="text-lg font-semibold text-ink-900">Uxlly</span>
+            <span className="text-lg font-semibold text-ink-900">MakeSocial</span>
           </Link>
           <button
             onClick={onClose}

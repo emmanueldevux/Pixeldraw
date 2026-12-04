@@ -278,3 +278,4 @@ PRJ: Voxa header shows the active voice (click to change)
 PRJ: Voxa black download button
 PRJ: Voxa renamed Voice Engine
 PRJ: Voice Engine clone/design buttons have light bg, darker on hover
+PRJ: browser tab title, auth layout, sidebar and email footer say MakeSocial instead of Uxlly

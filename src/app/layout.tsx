@@ -41,7 +41,7 @@ const helveticaNow = localFont({
 });
 
 export const metadata: Metadata = {
-  title: "Uxlly — AI Content Automation",
+  title: "MakeSocial — AI Content Automation",
   description:
     "Generate stunning social media graphics, copy, and campaigns with AI. Automate your content pipeline.",
   icons: {

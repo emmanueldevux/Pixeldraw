@@ -21,7 +21,7 @@ export default function AuthLayout({
         <div className="w-10 h-10 bg-brand-500 rounded-xl flex items-center justify-center">
           <Sparkles size={22} className="text-white" />
         </div>
-        <span className="text-2xl font-bold text-ink-900">Uxlly</span>
+        <span className="text-2xl font-bold text-ink-900">MakeSocial</span>
       </Link>
 
       {/* ==================== Auth Card ==================== */}
