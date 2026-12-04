@@ -277,3 +277,4 @@ PRJ: Voxa shows an estimated progress bar while creating audio
 PRJ: Voxa header shows the active voice (click to change)
 PRJ: Voxa black download button
 PRJ: Voxa renamed Voice Engine
+PRJ: Voice Engine clone/design buttons have light bg, darker on hover

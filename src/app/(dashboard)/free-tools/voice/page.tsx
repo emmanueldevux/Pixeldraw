@@ -340,8 +340,8 @@ export default function VoiceEnginePage() {
                 </div>
               ) : (
                 <div className="flex gap-2">
-                  <button onClick={() => setAdding("clone")} className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-lg border border-gray-200 px-3 py-2 text-sm font-medium text-gray-800 hover:bg-gray-50"><Plus size={14} /> Clone voice</button>
-                  <button onClick={() => setAdding("design")} className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-lg border border-gray-200 px-3 py-2 text-sm font-medium text-gray-800 hover:bg-gray-50"><Sparkles size={14} /> Design voice</button>
+                  <button onClick={() => setAdding("clone")} className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-lg border border-gray-200 bg-gray-100 px-3 py-2 text-sm font-medium text-gray-800 transition-colors hover:bg-gray-200"><Plus size={14} /> Clone voice</button>
+                  <button onClick={() => setAdding("design")} className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-lg border border-gray-200 bg-gray-100 px-3 py-2 text-sm font-medium text-gray-800 transition-colors hover:bg-gray-200"><Sparkles size={14} /> Design voice</button>
                 </div>
               )}
               <p className="pt-1 text-xs font-semibold uppercase tracking-wide text-gray-400">Your voices</p>
