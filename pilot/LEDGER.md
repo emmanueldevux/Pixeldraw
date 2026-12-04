@@ -258,3 +258,4 @@ PRJ-0012 · 2026-11-16 · check-worlds.mjs now also (a) requires every world lis
 - Cost note: the structured prompt makes the same few OpenAI text/vision calls as before (visual DNA, direction, subject, inspiration); only the final image call goes to Flow instead of gpt-image-2. Without OPENAI_API_KEY it falls back to the standard brand prompt (no LLM calls).
 - Both routes now pass styleGuide/platform/brandName to Flow. Not verified end to end (needs the worker calibrated and an OpenAI key).
 - PRJ: Flow prompt compaction (FLOW_PROMPT_MAX=1800): LLM rewrite w/ reference-fidelity priorities, deterministic fallback; flowBrains() helper
+- PRJ: Voice Studio — Railway service VoiceStudio (private net) + /api/tools/voice proxy + /free-tools page
