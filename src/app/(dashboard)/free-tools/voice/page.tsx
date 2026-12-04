@@ -218,7 +218,7 @@ export default function VoxaPage() {
       <div className="flex flex-1 overflow-hidden">
         <main className="flex min-w-0 flex-1 flex-col overflow-y-auto p-4 sm:p-8">
           <div className="mx-auto w-full max-w-2xl space-y-5">
-            <div className="rounded-2xl border border-gray-200 bg-white shadow-sm">
+            <div className="rounded-2xl border-2 border-dotted border-gray-300 bg-white shadow-sm focus-within:border-gray-500">
               <textarea
                 value={text}
                 onChange={(e) => setText(e.target.value)}
@@ -227,7 +227,7 @@ export default function VoxaPage() {
                 placeholder="Type or paste what should be spoken…"
                 className="!text-gray-900 placeholder:text-gray-400 h-64 w-full resize-none rounded-t-2xl bg-transparent p-5 text-base leading-relaxed outline-none"
               />
-              <div className="flex items-center justify-between border-t border-gray-100 px-4 py-3">
+              <div className="flex items-center justify-between border-t-2 border-dotted border-gray-200 px-4 py-3">
                 <div className="flex items-center gap-3 text-xs text-gray-400">
                   <span>{text.length} / 4096</span>
                   <span className="hidden sm:inline">Ctrl+Enter to generate</span>

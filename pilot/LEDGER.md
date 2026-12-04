@@ -272,3 +272,4 @@ PRJ: Voxa voices — pick a voice, clone (upload/record sample + transcript), de
 PRJ: Free tools cards back to the framed format with tighter padding/spacing, art and headline no longer overlap
 PRJ: Voxa clone save shows a slow-save hint (server transcribes the sample when no transcript is given)
 PRJ: Voxa inputs use dark text
+PRJ: Voxa script box has a dotted border
