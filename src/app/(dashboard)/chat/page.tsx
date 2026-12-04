@@ -276,7 +276,10 @@ export default function FreeChatPage() {
 
       let imageUrl: string | null = data.imageUrl || null;
       const prompt = extractImagePrompt(data.content || "");
-      if (!imageUrl && prompt) {
+      // The server already tried with the project's references. A second, reference-less attempt (this fallback)
+      // is what produced the generic images with Nano Banana, so skip it there and in Flow manual mode.
+      const manualMode = String(data.content || "").includes("Manual mode: nothing was sent to Flow");
+      if (!imageUrl && prompt && imageModel !== "nanobanana" && !manualMode) {
         try {
           const imgRes = await fetch("/api/ai/generate-image", {
             method: "POST",
