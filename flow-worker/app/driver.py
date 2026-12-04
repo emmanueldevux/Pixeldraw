@@ -667,20 +667,22 @@ class PlaywrightFlowDriver(Driver):
                     # The log showed the exact aria-label is "More options"
                     dots_btn = page.locator("button[aria-label='More options']").last
                     
-                    # We must hover over the image first so the UI controls (including the 3 dots) fade in
-                    print("[stealth] Hovering over the generated image to reveal UI controls...")
+                    # Hover over the image card container, not just the img tag, to trigger the CSS hover state
+                    print("[stealth] Hovering over the generated image card...")
                     try:
-                        # Find the large generated image to hover over
+                        # Find the <img>, then hover over its parent element (the card)
                         img = page.locator("img").last
-                        await img.hover()
+                        card = img.locator("xpath=..") 
+                        await card.hover()
                         await page.wait_for_timeout(1000)
                     except Exception as e:
                         print(f"[stealth] Hover failed (proceeding anyway): {e}")
 
                     try:
-                        # Wait for the dots to become visible, forcing the click if Angular's animation overlays it
-                        await dots_btn.wait_for(state="visible", timeout=10000)
-                        await dots_btn.click(force=True)
+                        # We use force=True because the button exists in the DOM but might 
+                        # have opacity:0 during the fade-in animation. force=True clicks it anyway.
+                        print("[stealth] Clicking the 3-dots menu...")
+                        await dots_btn.click(force=True, timeout=10000)
                     except Exception as e:
                         await page.screenshot(path="debug_step1_dots_failed.png")
                         raise Exception(f"Could not find or click the 3-dots menu: {e}")
