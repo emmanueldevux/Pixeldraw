@@ -11,6 +11,13 @@ import type { StyleGuideData } from "@/types";
 import { prepareForFlow, compactFlowPrompt } from "@/lib/ai/providers/openai";
 import { persistDataImage } from "@/lib/storage";
 
+/** Thrown instead of submitting when FLOW_MANUAL=1: carries everything needed to run the job by hand in Flow. */
+export class FlowManualHandoff extends Error {
+  constructor(public prompt: string, public attachments: string[], public reference: string | null) {
+    super("Flow manual mode: nothing was submitted");
+  }
+}
+
 export function flowConfigured(): boolean {
   return !!(process.env.FLOW_WORKER_URL && process.env.FLOW_WORKER_TOKEN);
 }
@@ -57,6 +64,8 @@ export async function flowGenerateImage(
   console.log("[FLOW] FINAL prompt sent to Flow (" + prompt.length + " chars):", prompt);
   console.log("[FLOW] prompt:", prepared.structured ? "structured (same as OpenAI)" : "standard brand prompt",
     "| attachments:", attachments.length, "| reference:", reference ? "yes" : "no");
+
+  if (process.env.FLOW_MANUAL === "1") throw new FlowManualHandoff(prompt, attachmentUrls, reference);
 
   // Submit the job, then poll it. One long request would be cut off by Node's 5-minute header timeout,
   // and a Nano Banana ad can take longer than that.

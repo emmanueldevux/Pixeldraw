@@ -7,6 +7,7 @@
 import { withUsage, applyProjectNegative } from "@/lib/billing/usage";
 import { resolvePack } from "@/lib/designTemplates/store";
 import { generatePackAd, pickReference } from "@/lib/designTemplates/pack";
+import { FlowManualHandoff } from "@/lib/ai/providers/flow";
 import { adjustPick, packRefScores } from "@/lib/learning";
 import { classifySubject, generateThumbnail, isThumbnailRequest, thumbSpec, thumbText } from "@/lib/designTemplates/thumb";
 import { loadContext } from "@/lib/slideshow/context";
@@ -279,6 +280,7 @@ async function handlePOST(request: Request) {
 
     // Check if response contains an auto-extractable image prompt
     let imageUrl: string | undefined;
+    let manualNote = ""; // FLOW_MANUAL=1: the final Flow prompt + images, to run by hand
     let packUsed: { id: string; refIndex: number } | null = null; // for the learning loop
     let imageLogo: { url: string; position: string; scale: number } | null = null;
     const imagePrompt = extractImagePrompt(response.content);
@@ -490,7 +492,21 @@ const imageResponse = packImage ? { url: packImage } : await generateImage(
         }
         console.log("[CHAT] ✅ Image URL:", imageUrl?.slice(0, 80));
       } catch (err) {
-        console.error("[CHAT] ❌ Auto image generation failed:", err);
+        if (err instanceof FlowManualHandoff) {
+          const link = (u: string | null, label: string) => (u ? (u.startsWith("http") ? `- ${label}: ${u}` : `- ${label}: (attached image, upload it by hand)`) : "");
+          manualNote = [
+            "\n\n---\n**Manual mode: nothing was sent to Flow.** Paste this into Flow:\n",
+            `Prompt (${err.prompt.length} chars):`,
+            "```",
+            err.prompt,
+            "```",
+            link(err.reference, "Style reference"),
+            ...err.attachments.map((a, i) => link(a, `Attachment ${i + 1}`)),
+          ].filter(Boolean).join("\n");
+          console.log("[CHAT] ✋ Flow manual mode: returned the prompt instead of generating");
+        } else {
+          console.error("[CHAT] ❌ Auto image generation failed:", err);
+        }
       }
     }
 
@@ -526,7 +542,7 @@ const imageResponse = packImage ? { url: packImage } : await generateImage(
     console.log("[CHAT] 📤 Returning response with imageUrl:", imageUrl ? "YES" : "NO");
 
     return NextResponse.json({
-      content: response.content,
+      content: response.content + manualNote,
       model: response.model,
       imageUrl,
       generationId,

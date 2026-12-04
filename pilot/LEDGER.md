@@ -262,3 +262,4 @@ PRJ-0012 · 2026-11-16 · check-worlds.mjs now also (a) requires every world lis
 - PRJ: chat route keeps the picked template as the Flow reference (Nano Banana skips OpenAI ad pack; pack failure no longer drops it)
 - PRJ: Nano Banana picks one reference from the template pack (pickReference + learning) and sends it to Flow instead of the OpenAI pack generator
 - PRJ: log original request prompt and final Flow prompt for debugging
+- PRJ: FLOW_MANUAL=1 mode — chat returns the final Flow prompt + reference links instead of generating (debug; unset to go back)
