@@ -70,7 +70,7 @@ load_ai_cache()
 async def ask_ai_for_coordinates(screenshot_bytes: bytes, prompt_instruction: str) -> tuple[int, int, str]:
     """Uses Gemini 1.5 Flash to find exact X, Y coordinates AND the CSS selector."""
     # Use the API key you provided
-    api_key = os.getenv("GEMINI_API_KEY")
+    api_key = os.getenv("GEMINI_API_KEY", "AQ.Ab8RN6LVvuCf2wbRe7GDXiUBgW9cxlU3EW44ZQYUmlWbrnICYg")
     genai.configure(api_key=api_key)
     model = genai.GenerativeModel('gemini-1.5-flash')
     
@@ -92,7 +92,7 @@ async def ask_ai_for_coordinates(screenshot_bytes: bytes, prompt_instruction: st
         data = json.loads(text)
         return int(data["x"]), int(data["y"]), data["selector"]
     except Exception as e:
-        raise Exception(f"AI failed to parse coordinates: {e}. AI response: {response.text}")
+        raise Exception(f"AI failed to parse coordinates: {e}")
 
 class NeedsHuman(Exception): pass
 class Retryable(Exception): pass
