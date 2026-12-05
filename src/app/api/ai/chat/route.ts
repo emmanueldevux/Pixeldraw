@@ -107,6 +107,31 @@ function guestAllowed(ip: string): boolean {
   return true;
 }
 
+type FlowNoteData = { prompt: string; attachments: string[]; reference: string | null; trace: string; original: string; beforeCompact: string };
+function flowNote(heading: string, askText: string, d: FlowNoteData): string {
+  const link = (u: string | null, label: string) => (u ? (u.startsWith("http") ? `- ${label}: ${u}` : `- ${label}: (attached image)`) : "");
+  return [
+    `\n\n---\n${heading}\n`,
+    "**Trace, step by step**",
+    `1. You typed: ${askText.slice(0, 400)}`,
+    "2. The chat model turned that into this image prompt:",
+    "```",
+    d.original.slice(0, 2500),
+    "```",
+    "3. Prompt writer details:",
+    "```",
+    d.trace || "(none)",
+    "```",
+    `4. After assembly: ${d.beforeCompact.length} chars, then shortened to ${d.prompt.length} chars for Flow.\n`,
+    `**Final prompt** (${d.prompt.length} chars):`,
+    "```",
+    d.prompt,
+    "```",
+    link(d.reference, "Style reference"),
+    ...d.attachments.map((a, i) => link(a, `Attachment ${i + 1}`)),
+  ].filter(Boolean).join("\n");
+}
+
 async function handlePOST(request: Request) {
   try {
     const session = await getServerSession(authOptions);
@@ -268,7 +293,12 @@ async function handlePOST(request: Request) {
     // Prepend system message
     const fullMessages: AIMessage[] = [
       { role: "system", content: systemPrompt + brainBlock + freeChatRule + thumbRule + adRule },
-      ...messages,
+      // The debug note shown under an earlier image is for the user: don't feed it back to the model.
+      ...(messages as AIMessage[]).map((m) =>
+        m.role === "assistant" && typeof m.content === "string"
+          ? { ...m, content: m.content.replace(/\n\n---\n\*\*(What was sent to Flow|Manual mode: nothing was sent to Flow)[\s\S]*$/, "") }
+          : m
+      ),
     ];
 
     // Call the active AI provider
@@ -479,6 +509,10 @@ const imageResponse = packImage ? { url: packImage } : await generateImage(
 );
 
         imageUrl = imageResponse.url;
+        // Show exactly what Flow was given, next to the image, so the two can be compared (FLOW_SHOW_PROMPT=0 hides it).
+        if (imageResponse.flowDebug && process.env.FLOW_SHOW_PROMPT !== "0") {
+          manualNote = flowNote("**What was sent to Flow** (this image was made from exactly this):", askText, imageResponse.flowDebug);
+        }
         // 4:5 portrait: the model renders 2:3, so trim it to a true 4:5.
         if (imageSize === "1080x1350" && !packImage) imageUrl = await trimToAspect(imageUrl, "4:5").catch(() => imageUrl);
         if (compLogo && imageUrl && loadedBrand?.logo) {
@@ -493,28 +527,7 @@ const imageResponse = packImage ? { url: packImage } : await generateImage(
         console.log("[CHAT] ✅ Image URL:", imageUrl?.slice(0, 80));
       } catch (err) {
         if (err instanceof FlowManualHandoff) {
-          const link = (u: string | null, label: string) => (u ? (u.startsWith("http") ? `- ${label}: ${u}` : `- ${label}: (attached image, upload it by hand)`) : "");
-          manualNote = [
-            "\n\n---\n**Manual mode: nothing was sent to Flow.**\n",
-            "**Trace, step by step**",
-            `1. You typed: ${askText.slice(0, 400)}`,
-            "2. The chat model turned that into this image prompt:",
-            "```",
-            err.original.slice(0, 2500),
-            "```",
-            "3. Prompt writer details:",
-            "```",
-            err.trace || "(none)",
-            "```",
-            `4. After assembly: ${err.beforeCompact.length} chars, then shortened to ${err.prompt.length} chars for Flow.\n`,
-            "**Paste this into Flow:**\n",
-            `Prompt (${err.prompt.length} chars):`,
-            "```",
-            err.prompt,
-            "```",
-            link(err.reference, "Style reference"),
-            ...err.attachments.map((a, i) => link(a, `Attachment ${i + 1}`)),
-          ].filter(Boolean).join("\n");
+          manualNote = flowNote("**Manual mode: nothing was sent to Flow.**", askText, err);
           console.log("[CHAT] ✋ Flow manual mode: returned the prompt instead of generating");
         } else {
           console.error("[CHAT] ❌ Auto image generation failed:", err);

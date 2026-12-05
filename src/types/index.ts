@@ -53,6 +53,7 @@ export interface ImageGenerationResponse {
   url: string;
   revisedPrompt?: string;
   compositionText?: string; // internal — lets logo placement react to where the main content sits
+  flowDebug?: { prompt: string; attachments: string[]; reference: string | null; trace: string; original: string; beforeCompact: string }; // what was sent to Flow
 }
 
 // ==================== Platform Types ====================

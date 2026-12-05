@@ -287,3 +287,4 @@ PRJ: shortening step keeps every hex colour from the brief; chat says why when a
 PRJ: detailed briefs also skip the template's composition text (it named rocks); log original prompt up to 4000 chars
 PRJ: Flow prompt — compaction accepts up to 1.3x limit, fallback trim keeps the user's brief first, detailed briefs skip the template's typography text
 PRJ: template DNA must not name objects; shortening step may not add objects/surfaces the brief lacks
+PRJ: with manual mode off, the chat shows the Flow prompt and trace under the generated image (FLOW_SHOW_PROMPT=0 hides it); debug note not fed back to the model

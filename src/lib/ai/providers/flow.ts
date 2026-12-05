@@ -97,7 +97,7 @@ export async function flowGenerateImage(
     const st = await fetch(`${root}/jobs/${job.id}`, { headers: auth, signal: AbortSignal.timeout(30_000) }).catch(() => null);
     if (!st || !st.ok) continue; // a brief network blip: keep polling
     const data = await st.json();
-    if (data.status === "done" && data.url) return { url: data.url, revisedPrompt: request.prompt };
+    if (data.status === "done" && data.url) return { url: data.url, revisedPrompt: request.prompt, flowDebug: { prompt, attachments: attachmentUrls, reference, trace: prepared.trace, original: String(request.prompt), beforeCompact } };
     if (data.status === "failed") throw new Error(`Nano Banana worker error: failed — ${data.error || "unknown"}`);
   }
   throw new Error("Nano Banana worker error: timed out waiting for the image");
