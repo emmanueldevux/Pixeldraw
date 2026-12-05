@@ -8,10 +8,12 @@ import re
 import zipfile
 import glob
 import json as _json
-import PIL.Image
-import google.generativeai as genai
 from dataclasses import dataclass, field
 from typing import Optional
+
+# NEW GOOGLE GENAI SDK
+from google import genai
+from google.genai import types
 
 try:
     from .stealth_behavior import (
@@ -47,7 +49,6 @@ STEALTH_DEBUG   = os.getenv("FLOW_STEALTH_DEBUG", "0") == "1"
 PROFILE_DIR     = os.getenv("FLOW_PROFILE_DIR", os.path.join("data", "profiles"))
 
 # --- AI VISION CACHE ---
-# This stores the CSS selectors the AI finds so we only ask the AI once.
 AI_SELECTOR_CACHE = {
     "dots_menu": None,
     "download_btn": None,
@@ -69,12 +70,8 @@ load_ai_cache()
 
 async def ask_ai_for_coordinates(screenshot_bytes: bytes, prompt_instruction: str) -> tuple[int, int, str]:
     """Uses Gemini 1.5 Flash to find exact X, Y coordinates AND the CSS selector."""
-    # Use the API key you provided
     api_key = os.getenv("GEMINI_API_KEY", "AQ.Ab8RN6LVvuCf2wbRe7GDXiUBgW9cxlU3EW44ZQYUmlWbrnICYg")
-    genai.configure(api_key=api_key)
-    model = genai.GenerativeModel('gemini-1.5-flash')
-    
-    img = PIL.Image.open(io.BytesIO(screenshot_bytes))
+    client = genai.Client(api_key=api_key)
     
     prompt = (
         f"{prompt_instruction}\n"
@@ -84,7 +81,14 @@ async def ask_ai_for_coordinates(screenshot_bytes: bytes, prompt_instruction: st
     )
     
     try:
-        response = model.generate_content([prompt, img])
+        response = client.models.generate_content(
+            model='gemini-1.5-flash',
+            contents=[
+                types.Part.from_bytes(data=screenshot_bytes, mime_type='image/jpeg'),
+                prompt
+            ]
+        )
+        
         text = response.text.strip().strip('`').strip()
         if text.startswith("json"):
             text = text[4:].strip()
