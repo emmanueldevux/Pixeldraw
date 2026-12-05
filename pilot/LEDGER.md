@@ -290,3 +290,4 @@ PRJ: template DNA must not name objects; shortening step may not add objects/sur
 PRJ: with manual mode off, the chat shows the Flow prompt and trace under the generated image (FLOW_SHOW_PROMPT=0 hides it); debug note not fed back to the model
 PRJ: Flow failures — chat now says what went wrong in plain words (paused accounts, download, prompt box) with the worker's raw reason; the full failed job is logged as [FLOW] worker job failed
 PRJ: FLOW_USE_REFERENCE=0 skips uploading the template image into Flow (prompt keeps the template's style); off by default
+PRJ: flow-worker requirements — add google-generativeai (driver.py imports it; worker crash-looped with ModuleNotFoundError after c9637df)
