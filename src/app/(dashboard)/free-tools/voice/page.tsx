@@ -189,14 +189,39 @@ export default function VoiceEnginePage() {
     setError("");
     const started = Date.now();
     try {
-      const r = await fetch("/api/tools/voice", {
+      const start = await fetch("/api/tools/voice", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ input, speed, format, voice }),
       });
-      if (r.status === 401) { requireAuth(() => generate()); return; }
-      if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || "Something went wrong");
-      const url = URL.createObjectURL(await r.blob());
+      if (start.status === 401) { requireAuth(() => generate()); return; }
+      const startJson = await start.json().catch(() => ({}));
+      if (!start.ok || !startJson.id) throw new Error(startJson.error || "Something went wrong");
+
+      // Poll until the audio is ready (no timeout on our side)
+      let blob: Blob | null = null;
+      let misses = 0;
+      while (!blob) {
+        await new Promise((res) => setTimeout(res, 3000));
+        let r: Response;
+        try {
+          r = await fetch(`/api/tools/voice?job=${startJson.id}`, { cache: "no-store" });
+        } catch {
+          if (++misses > 10) throw new Error("Lost connection while waiting. Please try again.");
+          continue;
+        }
+        misses = 0;
+        if (r.status === 401) { requireAuth(() => generate()); return; }
+        const type = r.headers.get("content-type") || "";
+        if (type.includes("application/json")) {
+          const j = await r.json().catch(() => ({}));
+          if (j.status === "running") continue;
+          throw new Error(j.error || "Something went wrong");
+        }
+        if (!r.ok) throw new Error("Something went wrong");
+        blob = await r.blob();
+      }
+      const url = URL.createObjectURL(blob);
       const clip = { id: String(Date.now()), text: input, url, format, speed, seconds: Math.round((Date.now() - started) / 1000) };
       setClips((c) => [clip, ...c]);
       setCurrent(clip);

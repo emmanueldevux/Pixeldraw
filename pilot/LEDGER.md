@@ -291,3 +291,4 @@ PRJ: with manual mode off, the chat shows the Flow prompt and trace under the ge
 PRJ: Flow failures — chat now says what went wrong in plain words (paused accounts, download, prompt box) with the worker's raw reason; the full failed job is logged as [FLOW] worker job failed
 PRJ: FLOW_USE_REFERENCE=0 skips uploading the template image into Flow (prompt keeps the template's style); off by default
 PRJ: flow-worker requirements — add google-generativeai (driver.py imports it; worker crash-looped with ModuleNotFoundError after c9637df)
+PRJ: Voice tool — generation is now a background job the page polls (POST starts, GET ?job= checks), so the 280s timeout is gone; a redeploy mid-job loses it and the page says so
