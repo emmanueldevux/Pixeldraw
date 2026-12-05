@@ -349,6 +349,63 @@ async def _dismiss_onboarding_dialogs(page) -> None:
     print("[stealth] Warning: dialog loop did not settle after 6 rounds", flush=True)
 
 
+async def _kill_all_popups(page) -> None:
+    """Aggressively finds and closes any popups, changelogs, or modals."""
+    print("[stealth] Hunting for popups and modals...")
+    
+    await page.wait_for_timeout(2000)
+
+    for _ in range(6): # Increased attempts
+        closed_something = False
+        
+        # 1. The most common popup buttons in Flow
+        close_texts = ["Get started", "No thanks", "Maybe later", "Next", "Accept", "Agree", "Continue", "OK", "Got it", "Done", "Close"]
+        
+        for text in close_texts:
+            try:
+                # Look for buttons with these exact texts
+                btn = page.get_by_role("button", name=re.compile(f"^{text}$", re.I)).first
+                
+                # If the button exists but is disabled (like the "Get started" countdown), wait for it
+                if await btn.count() > 0:
+                    if not await btn.is_enabled():
+                        print(f"  -> Found popup button '{text}' but it is disabled. Waiting for it to unlock...")
+                        await page.wait_for_timeout(2000) # Wait 2s for the countdown to finish
+                    
+                    if await btn.is_visible():
+                        print(f"  -> Clicking popup button: '{text}'...")
+                        await btn.click(force=True)
+                        await page.wait_for_timeout(1500)
+                        closed_something = True
+                        break # Break inner loop to re-scan
+            except Exception:
+                pass
+
+        # 2. Look for the generic "X" close button on modals
+        if not closed_something:
+            try:
+                x_btn = page.locator("button[aria-label*='Close' i], button[aria-label*='Dismiss' i]").first
+                if await x_btn.is_visible():
+                    print("  -> Found 'X' close button. Clicking...")
+                    await x_btn.click(force=True)
+                    await page.wait_for_timeout(1000)
+                    closed_something = True
+            except Exception:
+                pass
+
+        # 3. Press Escape
+        if not closed_something:
+            try:
+                await page.keyboard.press("Escape")
+                await page.wait_for_timeout(500)
+            except Exception:
+                pass
+
+        if not closed_something:
+            break
+
+    print("[stealth] Popup clearing finished.")
+
 class PlaywrightFlowDriver(Driver):
     def __init__(self, selectors: Optional[dict] = None):
         self.cfg = selectors
@@ -430,18 +487,8 @@ class PlaywrightFlowDriver(Driver):
                 await page.keyboard.press("Control+-")
                 await page.wait_for_timeout(1000)
 
-                try:
-                    claim_btn = page.get_by_text("Claim bonus credits").first
-                    if await claim_btn.is_visible(timeout=3000):
-                        print("[stealth] Claim popup detected! Clicking 'Claim bonus credits'...")
-                        await claim_btn.click()
-                        await page.wait_for_timeout(2000)
-                    else:
-                        no_thanks = page.get_by_text("No thanks").first
-                        if await no_thanks.is_visible(timeout=1000):
-                            await no_thanks.click()
-                except Exception:
-                    pass
+                # Call our new popup hunter
+                await _kill_all_popups(page)
 
                 print("[stealth] Analyzing the current screen...")
                 new_proj_btn = page.get_by_text("New project").first
@@ -481,8 +528,19 @@ class PlaywrightFlowDriver(Driver):
                     await keep_debug(page)
                     raise Retryable(f"Flow is in Video mode ('{bar}') and the settings step could not switch it to Image.")
 
+                # --- SAFETY NET ---
+                # Clear any popups that might have appeared while setting up
+                await _kill_all_popups(page)
+                
+                # Wait for page to settle after closing popups
+                await page.wait_for_timeout(2000)
+
                 files = [f for f in (job.reference_files or []) if f and os.path.exists(f)]
                 if files:
+                    print(f"[stealth] Adding {len(files)} image(s) to the prompt...")
+                    
+                    # Wait a tiny bit longer for the upload button to render
+                    await page.wait_for_timeout(2000)
                     print(f"[stealth] Adding {len(files)} image(s) to the prompt...")
                     uploaded = False
                     try:
