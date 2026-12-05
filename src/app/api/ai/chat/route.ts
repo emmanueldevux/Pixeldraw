@@ -518,6 +518,8 @@ const imageResponse = packImage ? { url: packImage } : await generateImage(
           console.log("[CHAT] ✋ Flow manual mode: returned the prompt instead of generating");
         } else {
           console.error("[CHAT] ❌ Auto image generation failed:", err);
+          // The reference-less fallback no longer retries silently, so say why there is no image.
+          manualNote = `\n\n---\n**The image could not be made:** ${String((err as Error)?.message || err).slice(0, 200)}. Please try again.`;
         }
       }
     }

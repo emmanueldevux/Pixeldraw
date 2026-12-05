@@ -934,7 +934,7 @@ Keep, in this order of priority:
 3. Layout: where each element sits and how text is aligned.
 4. Typography: the weight and size of each text level (headline vs subheading vs body), as described.
 5. All text that must appear, VERBATIM, in quotes.
-6. Brand colours as hex codes with where they apply, and that colours in the reference image are ignored.
+6. EVERY hex colour the brief gives, exactly as written and with what it colours (never replace one with another colour, never drop one), and that colours in the reference image are ignored.
 7. Constraints: no logo drawn, no extra text.
 Drop repetition, reasons, and emphasis words (CRITICAL, MUST). Plain prose, no markdown, no preamble. Output only the brief.`;
 
