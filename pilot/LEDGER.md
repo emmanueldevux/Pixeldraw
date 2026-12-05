@@ -284,3 +284,4 @@ PRJ: manual mode now prints a step-by-step trace (what you typed, chat-model pro
 PRJ: PROMPT_MODE=direct env switch skips the Flow prompt writer (A/B test)
 PRJ: image quality — no reference-less duplicate job on /ai for Nano Banana; detailed briefs (2+ hex codes or >700 chars) keep their own colours and ignore the template's objects/materials
 PRJ: shortening step keeps every hex colour from the brief; chat says why when an image fails (no silent fallback)
+PRJ: detailed briefs also skip the template's composition text (it named rocks); log original prompt up to 4000 chars

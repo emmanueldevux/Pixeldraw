@@ -61,7 +61,7 @@ export async function flowGenerateImage(
   const rules = brandRulesText();
   const beforeCompact = rules ? `${prepared.prompt}\n\n${rules}` : prepared.prompt;
   const prompt = await compactFlowPrompt(beforeCompact);
-  console.log("[FLOW] original request prompt:", String(request.prompt).slice(0, 1500));
+  console.log("[FLOW] original request prompt:", String(request.prompt).slice(0, 4000));
   console.log("[FLOW] FINAL prompt sent to Flow (" + prompt.length + " chars):", prompt);
   console.log("[FLOW] prompt:", prepared.structured ? "structured (same as OpenAI)" : "standard brand prompt",
     "| attachments:", attachments.length, "| reference:", reference ? "yes" : "no");

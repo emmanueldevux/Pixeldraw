@@ -746,7 +746,8 @@ export function buildFinalPrompt(
   // Mostly follows the reference's real alignment exactly, with an
   // occasional deliberate switch-up for variety, as requested.
   const hasRealLayoutChoice = !!creativeDirection?.layoutComposition;
-  const compositionText = creativeDirection?.layoutComposition || (visualDNA.composition as string | undefined);
+  // A detailed brief states its own layout; the template's composition text also names its objects (rocks etc.).
+  const compositionText = creativeDirection?.layoutComposition || (detailed ? undefined : (visualDNA.composition as string | undefined));
   if (compositionText) {
     if (hasRealLayoutChoice) {
       parts.push(`Composition: ${compositionText}`);
