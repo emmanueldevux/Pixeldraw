@@ -579,6 +579,23 @@ class PlaywrightFlowDriver(Driver):
                     await page.wait_for_timeout(8000)
                     await diag(page, "after image upload")
 
+                                        # --- NEW: Handle the "Rights to use this image" dialog ---
+                    print("[stealth] Checking for image rights agreement dialog...")
+                    await page.wait_for_timeout(3000) # Wait for the dialog to animate in
+                    
+                    try:
+                        # Look for the exact "I agree" button
+                        agree_btn = page.get_by_role("button", name=re.compile(r"^I agree$", re.I)).first
+                        if await agree_btn.is_visible(timeout=5000):
+                            print("[stealth] Found 'Rights to use this image' dialog. Clicking 'I agree'...")
+                            await agree_btn.click(force=True)
+                            await page.wait_for_timeout(3000) # Wait for it to close
+                        else:
+                            print("[stealth] No rights agreement dialog found (or already agreed).")
+                    except Exception as e:
+                        print(f"[stealth] Warning: Could not click 'I agree': {e}")
+                    # -------------------------------------------------------
+
                 # --- FIX 1: re-focus the editor immediately before typing ---
                 box = page.locator("div[contenteditable='true']").first
                 print("[stealth] Re-focusing prompt box before typing...")
