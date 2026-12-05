@@ -8,6 +8,8 @@ import re
 import zipfile
 import glob
 import json as _json
+import PIL.Image
+import google.generativeai as genai
 from dataclasses import dataclass, field
 from typing import Optional
 
@@ -43,6 +45,54 @@ TYPE_DELAY_MS = int(os.getenv("FLOW_TYPE_DELAY_MS", "3"))
 STEALTH_ENABLED = os.getenv("FLOW_STEALTH", "1") != "0" and _STEALTH_AVAILABLE
 STEALTH_DEBUG   = os.getenv("FLOW_STEALTH_DEBUG", "0") == "1"
 PROFILE_DIR     = os.getenv("FLOW_PROFILE_DIR", os.path.join("data", "profiles"))
+
+# --- AI VISION CACHE ---
+# This stores the CSS selectors the AI finds so we only ask the AI once.
+AI_SELECTOR_CACHE = {
+    "dots_menu": None,
+    "download_btn": None,
+    "resolution_btn": None
+}
+
+def save_ai_cache():
+    with open("ai_selectors_cache.json", "w") as f:
+        json.dump(AI_SELECTOR_CACHE, f, indent=2)
+
+def load_ai_cache():
+    global AI_SELECTOR_CACHE
+    if os.path.exists("ai_selectors_cache.json"):
+        with open("ai_selectors_cache.json", "r") as f:
+            AI_SELECTOR_CACHE = json.load(f)
+
+# Load cache at startup
+load_ai_cache()
+
+async def ask_ai_for_coordinates(screenshot_bytes: bytes, prompt_instruction: str) -> tuple[int, int, str]:
+    """Uses Gemini 1.5 Flash to find exact X, Y coordinates AND the CSS selector."""
+    # Use the API key you provided
+    api_key = os.getenv("GEMINI_API_KEY")
+    genai.configure(api_key=api_key)
+    model = genai.GenerativeModel('gemini-1.5-flash')
+    
+    img = PIL.Image.open(io.BytesIO(screenshot_bytes))
+    
+    prompt = (
+        f"{prompt_instruction}\n"
+        "Return the X and Y coordinates and a valid CSS selector (class or aria-label) for this element.\n"
+        "Format EXACTLY like this: {\"x\": 100, \"y\": 200, \"selector\": \".my-class-name\"}\n"
+        "Do not write any other text."
+    )
+    
+    try:
+        response = model.generate_content([prompt, img])
+        text = response.text.strip().strip('`').strip()
+        if text.startswith("json"):
+            text = text[4:].strip()
+            
+        data = json.loads(text)
+        return int(data["x"]), int(data["y"]), data["selector"]
+    except Exception as e:
+        raise Exception(f"AI failed to parse coordinates: {e}. AI response: {response.text}")
 
 class NeedsHuman(Exception): pass
 class Retryable(Exception): pass
@@ -84,7 +134,6 @@ def _sel(cfg: dict, key: str) -> str:
 _PROFILE_CACHE: dict[str, object] = {}
 
 def pick_random_account():
-    """Fallback for local testing when no pool is used."""
     base_dir = "/data/accounts" if os.path.exists("/data/accounts") else os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "accounts")
     profiles = glob.glob(os.path.join(base_dir, "*_profile"))
     if not profiles:
@@ -278,18 +327,15 @@ async def apply_flow_settings(page, aspect: str) -> str:
         if models:
             current = " ".join((await models[0][1].inner_text()).split())
             
-            # FORCE check: If we want Pro, but the button doesn't say Pro, we click it.
             if "pro" in want_model.lower():
                 if "pro" not in current.lower():
                     print(f"[stealth] Forcing Nano Banana Pro. Current is '{current}'")
                     await models[0][1].click(force=True, timeout=3000)
                     await page.wait_for_timeout(1000)
-                    # Click the Pro option specifically
                     ok_model = await click_top(re.compile(r".*Pro.*", re.I))
                 else:
                     ok_model = True
             else:
-                # Standard logic for other models
                 if current.lower().endswith(want_model.lower()):
                     ok_model = True
                 else:
@@ -321,7 +367,6 @@ async def apply_flow_settings(page, aspect: str) -> str:
     return text
 
 async def _dismiss_onboarding_dialogs(page) -> None:
-    """Flow shows a sequence of dialogs on first visit to a new account: 'Experience...', 'Terms...', etc."""
     MAX_ROUNDS = 6
     for _ in range(MAX_ROUNDS):
         try:
@@ -361,40 +406,34 @@ async def _dismiss_onboarding_dialogs(page) -> None:
             return
     print("[stealth] Warning: dialog loop did not settle after 6 rounds", flush=True)
 
-
 async def _kill_all_popups(page) -> None:
-    """Aggressively finds and closes any popups, changelogs, or modals."""
     print("[stealth] Hunting for popups and modals...")
     
     await page.wait_for_timeout(2000)
 
-    for _ in range(6): # Increased attempts
+    for _ in range(6):
         closed_something = False
         
-        # 1. The most common popup buttons in Flow
         close_texts = ["Get started", "No thanks", "Maybe later", "Next", "Accept", "Agree", "Continue", "OK", "Got it", "Done", "Close"]
         
         for text in close_texts:
             try:
-                # Look for buttons with these exact texts
                 btn = page.get_by_role("button", name=re.compile(f"^{text}$", re.I)).first
                 
-                # If the button exists but is disabled (like the "Get started" countdown), wait for it
                 if await btn.count() > 0:
                     if not await btn.is_enabled():
                         print(f"  -> Found popup button '{text}' but it is disabled. Waiting for it to unlock...")
-                        await page.wait_for_timeout(2000) # Wait 2s for the countdown to finish
+                        await page.wait_for_timeout(2000)
                     
                     if await btn.is_visible():
                         print(f"  -> Clicking popup button: '{text}'...")
                         await btn.click(force=True)
                         await page.wait_for_timeout(1500)
                         closed_something = True
-                        break # Break inner loop to re-scan
+                        break
             except Exception:
                 pass
 
-        # 2. Look for the generic "X" close button on modals
         if not closed_something:
             try:
                 x_btn = page.locator("button[aria-label*='Close' i], button[aria-label*='Dismiss' i]").first
@@ -406,7 +445,6 @@ async def _kill_all_popups(page) -> None:
             except Exception:
                 pass
 
-        # 3. Press Escape
         if not closed_something:
             try:
                 await page.keyboard.press("Escape")
@@ -429,17 +467,14 @@ class PlaywrightFlowDriver(Driver):
 
         cfg = self.cfg or load_selectors()
 
-        # Use the account the pool handed us — do NOT pick our own.
         if storage_state_path and os.path.exists(storage_state_path):
             profile_path = storage_state_path
             account_id = os.path.basename(profile_path).replace("_profile", "")
             if account_id.endswith(".json"):
                 account_id = account_id[:-5]
         else:
-            # Fallback for local testing with no pool: pick random *_profile.
             account_id, profile_path, _ = pick_random_account()
 
-        # Load proxy for THIS account
         proxy_file = os.path.join(os.path.dirname(os.path.abspath(__file__)), "proxies.json")
         proxy_map = {}
         if os.path.exists(proxy_file):
@@ -493,14 +528,12 @@ class PlaywrightFlowDriver(Driver):
                 if "accounts.google.com" in page.url:
                     raise NeedsHuman("Google Session Expired. Please log in manually in the open Chrome window.")
 
-                # NEW: Dismiss onboarding dialogs before doing anything else
                 await _dismiss_onboarding_dialogs(page)
 
                 await page.keyboard.press("Control+-")
                 await page.keyboard.press("Control+-")
                 await page.wait_for_timeout(1000)
 
-                # Call our new popup hunter
                 await _kill_all_popups(page)
 
                 print("[stealth] Analyzing the current screen...")
@@ -541,18 +574,12 @@ class PlaywrightFlowDriver(Driver):
                     await keep_debug(page)
                     raise Retryable(f"Flow is in Video mode ('{bar}') and the settings step could not switch it to Image.")
 
-                # --- SAFETY NET ---
-                # Clear any popups that might have appeared while setting up
                 await _kill_all_popups(page)
-                
-                # Wait for page to settle after closing popups
                 await page.wait_for_timeout(2000)
 
                 files = [f for f in (job.reference_files or []) if f and os.path.exists(f)]
                 if files:
                     print(f"[stealth] Adding {len(files)} image(s) to the prompt...")
-                    
-                    # Wait a tiny bit longer for the upload button to render
                     await page.wait_for_timeout(2000)
                     print(f"[stealth] Adding {len(files)} image(s) to the prompt...")
                     uploaded = False
@@ -592,24 +619,20 @@ class PlaywrightFlowDriver(Driver):
                     await page.wait_for_timeout(8000)
                     await diag(page, "after image upload")
 
-                                        # --- NEW: Handle the "Rights to use this image" dialog ---
                     print("[stealth] Checking for image rights agreement dialog...")
-                    await page.wait_for_timeout(3000) # Wait for the dialog to animate in
+                    await page.wait_for_timeout(3000)
                     
                     try:
-                        # Look for the exact "I agree" button
                         agree_btn = page.get_by_role("button", name=re.compile(r"^I agree$", re.I)).first
                         if await agree_btn.is_visible(timeout=5000):
                             print("[stealth] Found 'Rights to use this image' dialog. Clicking 'I agree'...")
                             await agree_btn.click(force=True)
-                            await page.wait_for_timeout(3000) # Wait for it to close
+                            await page.wait_for_timeout(3000)
                         else:
                             print("[stealth] No rights agreement dialog found (or already agreed).")
                     except Exception as e:
                         print(f"[stealth] Warning: Could not click 'I agree': {e}")
-                    # -------------------------------------------------------
 
-                # --- FIX 1: re-focus the editor immediately before typing ---
                 box = page.locator("div[contenteditable='true']").first
                 print("[stealth] Re-focusing prompt box before typing...")
                 try:
@@ -651,7 +674,6 @@ class PlaywrightFlowDriver(Driver):
                 await page.keyboard.type(flat_prompt, delay=TYPE_DELAY_MS)
                 await page.wait_for_timeout(1500)
 
-                # --- FIX 2: verify the text actually landed ---
                 async def _box_len() -> int:
                     try:
                         return len((await box.inner_text()).strip())
@@ -672,7 +694,6 @@ class PlaywrightFlowDriver(Driver):
                 await diag(page, "typed, before submit")
                 print("[stealth] Clicking generate...")
 
-                # --- FIX 3: submit loop requires positive evidence ---
                 submitted = False
                 for attempt in ("enter", "ctrl_enter", "button"):
                     try:
@@ -706,7 +727,6 @@ class PlaywrightFlowDriver(Driver):
                         f"was {typed_len} before submit). enter/ctrl+enter/button all failed. "
                         f"See debug_submit_failed.png")
 
-                # --- FIX 4: robust wait — % gone AND a real finished <img> present ---
                 print("[stealth] Waiting for generation to finish (%% + image signals)...")
                 image_ready = False
                 deadline_s = max(30, GENERATION_TIMEOUT_MS // 1000)
@@ -749,87 +769,81 @@ class PlaywrightFlowDriver(Driver):
 
                 print("[stealth] Starting robust 3-dots menu download sequence...")
                 try:
-               
-                                     # --- STEP 1: Find and click the 3-dots menu on the generated image ---
-                    print("[stealth] Step 1: Looking for the 3-dots menu on the generated image...")
+                    # --- AI VISION SEQUENCE ---
+                    print("[stealth] Starting AI Vision sequence for downloading...")
                     
-                    try:
-                        # Find ALL 3-dots buttons
-                        dots_buttons = page.locator("button[aria-label='More options']")
-                        count = await dots_buttons.count()
-                        print(f"[stealth] Found {count} 3-dots buttons on the page.")
-                        
-                        # The generated image is the LAST image in the grid (the newest one).
-                        # We use `.last` to grab the bottom-right generated image.
-                        # We ignore the reference image which is `.first` or `.nth(1)`.
-                        target_btn = dots_buttons.last
-                        
-                        # Hover over the parent card to make the button visible
-                        parent_card = target_btn.locator("xpath=../..")
-                        await parent_card.hover(force=True)
-                        await page.wait_for_timeout(1000)
-                        
-                        # TAKE A SCREENSHOT RIGHT HERE SO WE CAN SEE WHAT IS HOVERED
-                        await snap(page, "debug_hovered_card")
-                        
-                        # Click the button
-                        await target_btn.click(force=True, timeout=5000)
-                        print("[stealth] Clicked 3-dots menu on the generated image.")
-                        
-                    except Exception as e:
-                        await page.screenshot(path="debug_step1_dots_failed.png")
-                        raise Exception(f"Failed to click 3-dots menu: {e}")
-                        
-                    await page.wait_for_timeout(2000) # Wait for menu to animate open
-                    
-                    # --- STEP 2: Find and click "Download" ---
-                    print("[stealth] Step 2: Looking for the 'Download' menu item...")
-                    download_option = page.locator("text='Download'").first
-                    
-                    try:
-                        await download_option.wait_for(state="visible", timeout=10000)
-                        await download_option.click(force=True)
-                    except Exception as e:
-                        await snap(page, "debug_step2_download_failed")
-                        await page.screenshot(path="debug_step2_download_failed.png")
-                        raise Exception(f"Could not find or click 'Download' in the menu: {e}")
-                        
-                    await page.wait_for_timeout(2000) # Let submenu animate in
-                    
-                    # --- STEP 3: Find the resolution option (1K or 2K) ---
-                    print("[stealth] Step 3: Looking for resolution options (1K or 2K)...")
-                    
-                    target_option = None
-                    
-                    try:
-                        if await page.locator("text='2K'").first.is_visible(timeout=3000):
-                            print("  -> Found '2K' option.")
-                            target_option = page.locator("text='2K'").first
-                        elif await page.locator("text='1K'").first.is_visible(timeout=3000):
-                            print("  -> Found '1K' option.")
-                            target_option = page.locator("text='1K'").first
-                        elif await page.locator("text='Original'").first.is_visible(timeout=3000):
-                            print("  -> Found 'Original' option.")
-                            target_option = page.locator("text='Original'").first
-                        else:
-                            print("  -> ❌ Could not find 1K, 2K, or Original. Taking screenshot...")
-                            await snap(page, "debug_menu_options_failed")
-                            await page.screenshot(path="debug_menu_options_failed.png")
-                            raise Exception("Could not find resolution option. See debug_menu_options_failed.png")
+                    # 1. Find the 3-dots menu
+                    if AI_SELECTOR_CACHE.get("dots_menu"):
+                        print(f"[stealth] Using cached selector for 3-dots: {AI_SELECTOR_CACHE['dots_menu']}")
+                        try:
+                            await page.locator(AI_SELECTOR_CACHE["dots_menu"]).last.click(force=True, timeout=3000)
+                        except Exception:
+                            print("[stealth] Cached selector failed. Asking AI again...")
+                            AI_SELECTOR_CACHE["dots_menu"] = None
                             
-                    except Exception as e:
-                        await snap(page, "debug_menu_failed")
-                        raise Exception(f"Failed to find download option: {e}")
+                    if not AI_SELECTOR_CACHE.get("dots_menu"):
+                        print("[stealth] Asking AI for the generated image's 3-dots coordinates...")
+                        screenshot = await page.screenshot()
+                        x, y, selector = await ask_ai_for_coordinates(
+                            screenshot, 
+                            "Find the 3-dots (More options) menu button on the TOP-LEFT generated image card. Do NOT click the reference image on the right."
+                        )
+                        print(f"  -> AI clicked 3-dots at: X={x}, Y={y} | Selector: {selector}")
+                        AI_SELECTOR_CACHE["dots_menu"] = selector
+                        save_ai_cache()
+                        await page.mouse.click(x, y)
+                        
+                    await page.wait_for_timeout(2000)
 
+                    # 2. Find the "Download" button in the menu
+                    if AI_SELECTOR_CACHE.get("download_btn"):
+                        print(f"[stealth] Using cached selector for Download: {AI_SELECTOR_CACHE['download_btn']}")
+                        try:
+                            await page.locator(AI_SELECTOR_CACHE["download_btn"]).first.click(force=True, timeout=3000)
+                        except Exception:
+                            print("[stealth] Cached selector failed. Asking AI again...")
+                            AI_SELECTOR_CACHE["download_btn"] = None
+                            
+                    if not AI_SELECTOR_CACHE.get("download_btn"):
+                        print("[stealth] Asking AI for 'Download' menu coordinates...")
+                        screenshot = await page.screenshot()
+                        x, y, selector = await ask_ai_for_coordinates(
+                            screenshot, 
+                            "Find the 'Download' button in the open dropdown menu."
+                        )
+                        print(f"  -> AI clicked Download at: X={x}, Y={y} | Selector: {selector}")
+                        AI_SELECTOR_CACHE["download_btn"] = selector
+                        save_ai_cache()
+                        await page.mouse.click(x, y)
+                        
+                    await page.wait_for_timeout(2000)
+
+                    # 3. Find the "1K" or "2K" button
+                    if AI_SELECTOR_CACHE.get("resolution_btn"):
+                        print(f"[stealth] Using cached selector for Resolution: {AI_SELECTOR_CACHE['resolution_btn']}")
+                        target_option = page.locator(AI_SELECTOR_CACHE["resolution_btn"]).first
+                    else:
+                        print("[stealth] Asking AI for '1K' or '2K' coordinates...")
+                        screenshot = await page.screenshot()
+                        x, y, selector = await ask_ai_for_coordinates(
+                            screenshot, 
+                            "Find the '1K' or '2K' resolution button in the submenu."
+                        )
+                        print(f"  -> AI clicked Resolution at: X={x}, Y={y} | Selector: {selector}")
+                        AI_SELECTOR_CACHE["resolution_btn"] = selector
+                        save_ai_cache()
+                        target_option = None # We will use coordinates directly
+                        
                     # --- STEP 4: Catch the download ---
-                    print(f"[stealth] Step 4: Clicking download option and waiting for file...")
+                    print(f"[stealth] Clicking AI coordinates and waiting for file...")
                     async with page.expect_download(timeout=30000) as download_info:
-                        await target_option.click(force=True)
+                        if target_option:
+                            await target_option.click(force=True)
+                        else:
+                            await page.mouse.click(x, y)
 
                     download = await download_info.value
                     print(f"✅ Download caught by Playwright: {download.suggested_filename}")
-                    
-                    # --- STEP 5: done ---
 
                     path = await download.path()
                     print(f"[stealth] File saved by Playwright at: {path}")
@@ -860,13 +874,9 @@ class PlaywrightFlowDriver(Driver):
                 except Exception as e:
                     print(f"❌ Failed to click and download image: {e}")
                     
-                    # Take a screenshot of the exact failure state
                     await snap(page, "debug_download_failed_general")
                     await page.screenshot(path="debug_download_failed_general.png")
                     
-                    # CRITICAL FIX: Raise a standard Exception, NOT Retryable.
-                    # This stops the pool from marking the account as "failed" and moving to the next one.
-                    # It fails the job once with a clear reason.
                     raise Exception(f"Download menu error (Do not retry account): {e}")
 
             except PWTimeout as e:
