@@ -736,47 +736,29 @@ class PlaywrightFlowDriver(Driver):
 
                 print("[stealth] Starting robust 3-dots menu download sequence...")
                 try:
+               
                     # --- STEP 1: Find and click the 3-dots menu ---
                     print("[stealth] Step 1: Looking for the 3-dots menu...")
                     
-                    # The log showed the exact aria-label is "More options"
-                    dots_btn = page.locator("button[aria-label='More options']").last
-                    
-                    # Hover over the image card container, not just the img tag, to trigger the CSS hover state
-                    print("[stealth] Hovering over the generated image card...")
+                    # Target the FIRST image on the page (top-left, the generated one)
                     try:
-                        # Find the <img>, then hover over its parent element (the card)
-                        img = page.locator("img").last
+                        img = page.locator("img").first
                         card = img.locator("xpath=..") 
-                        await card.hover()
+                        await card.hover(force=True)
                         await page.wait_for_timeout(1000)
                     except Exception as e:
                         print(f"[stealth] Hover failed (proceeding anyway): {e}")
 
-                    # METHOD 1: JavaScript Click
-                    print("[stealth] Method 1: Attempting to click the 3-dots menu via JavaScript...")
-                    clicked = await page.evaluate('''() => {
-                        const buttons = Array.from(document.querySelectorAll('button[aria-label="More options"]'));
-                        if (buttons.length === 0) return false;
-                        buttons[buttons.length - 1].click();
-                        return true;
-                    }''')
-                    
-                    if not clicked:
-                        print("[stealth] Method 1 failed: Could not find button in DOM. Trying Method 2...")
-                        # METHOD 2: Playwright Force Click
-                        try:
-                            dots_btn = page.locator("button[aria-label='More options']").last
-                            await dots_btn.click(force=True, timeout=5000)
-                            print("[stealth] Method 2 succeeded.")
-                        except Exception as e:
-                            await page.screenshot(path="debug_step1_dots_failed.png")
-                            raise Exception(f"Both Methods failed to click 3-dots menu: {e}")
-                    else:
-                        print("[stealth] Method 1 succeeded. Menu should be open.")
-                            
-                    await page.wait_for_timeout(2000) # Wait for menu to animate open
-                    
+                    # Force Playwright to physically click the FIRST 3-dots button
+                    try:
+                        dots_btn = page.locator("button[aria-label='More options']").first
+                        await dots_btn.wait_for(state="visible", timeout=5000)
+                        await dots_btn.click(force=True, timeout=5000)
+                        print("[stealth] Clicked 3-dots menu on the generated image.")
+                    except Exception as e:
+                        await page.screenshot(path="debug_step1_dots_failed.png")
+                        raise Exception(f"Failed to click 3-dots menu: {e}")
+                        
                     await page.wait_for_timeout(1500) # Let menu animate in
                     
                     # --- STEP 2: Find and click "Download" ---
@@ -795,33 +777,25 @@ class PlaywrightFlowDriver(Driver):
                     # --- STEP 3: Find the resolution option (1K or 2K) ---
                     print("[stealth] Step 3: Looking for resolution options (1K or 2K)...")
                     
-                    # Wait for the submenu to actually animate in
-                    await page.wait_for_timeout(1500) 
-                    
                     target_option = None
                     
                     try:
-                        # Try finding "2K" first
                         if await page.locator("text='2K'").first.is_visible(timeout=2000):
                             print("  -> Found '2K' option.")
                             target_option = page.locator("text='2K'").first
-                        # If not, try "1K"
                         elif await page.locator("text='1K'").first.is_visible(timeout=2000):
                             print("  -> Found '1K' option.")
                             target_option = page.locator("text='1K'").first
-                        # If neither, try looking for "Original"
                         elif await page.locator("text='Original'").first.is_visible(timeout=2000):
                             print("  -> Found 'Original' option.")
                             target_option = page.locator("text='Original'").first
                         else:
-                            # TAKE A SCREENSHOT RIGHT HERE IF NOTHING IS FOUND
                             print("  -> ❌ Could not find 1K, 2K, or Original. Taking screenshot...")
+                            await snap(page, "debug_menu_options_failed")
                             await page.screenshot(path="debug_menu_options_failed.png")
                             raise Exception("Could not find resolution option. See debug_menu_options_failed.png")
                             
                     except Exception as e:
-                        # Catch any Playwright timeouts and take a screenshot
-                        await page.screenshot(path="debug_menu_options_failed.png")
                         await snap(page, "debug_menu_failed")
                         raise Exception(f"Failed to find download option: {e}")
 
@@ -831,6 +805,7 @@ class PlaywrightFlowDriver(Driver):
                         await target_option.click(force=True)
 
                     download = await download_info.value
+                    
                     print(f"✅ Download caught by Playwright: {download.suggested_filename}")
 
                     path = await download.path()
