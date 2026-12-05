@@ -575,7 +575,10 @@ function AIStudioPageInner() {
       if (data.imageUrl) setTiktokSet(null);
 
       const prompt = extractImagePrompt(data.content);
-      if (prompt && !data.imageUrl) {
+      // The server already tried with the template references. A second, reference-less attempt is what made
+      // generic images with Nano Banana, so skip it there and in Flow manual mode.
+      const manualMode = String(data.content || "").includes("Manual mode: nothing was sent to Flow");
+      if (prompt && !data.imageUrl && imageModel !== "nanobanana" && !manualMode) {
         setMessages((prev) => prev.concat({ id: "gen-loading", role: "assistant", content: "", createdAt: new Date(), isLoading: true }));
         handleGenerateImage(prompt);
       }

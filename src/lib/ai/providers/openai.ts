@@ -620,6 +620,14 @@ function getReadableTextColor(secondary: string, backgroundHex: string): string 
   return bgLight ? "#1A1A1A" : "#FFFFFF"; // secondary would clash — override
 }
 
+
+// A brief that already names exact colours (2+ hex codes) or is long and detailed was written on purpose:
+// the brand swatches and the template's description must not override it.
+export function isDetailedBrief(text: string): boolean {
+  const hex = (text.match(/#[0-9a-f]{6}\b/gi) || []).length;
+  return hex >= 2 || text.length > 700;
+}
+
 export function buildFinalPrompt(
   visualDNA: Record<string, unknown>,
   brand: {
@@ -671,7 +679,12 @@ export function buildFinalPrompt(
     ? ""
     : ` Whatever background you choose, body/subtext text color MUST have strong contrast against it — never light text on a light background, never dark text on a dark background, even if that means departing from the ${brand.brand_colors.secondary} secondary swatch for body text specifically.`;
 
-  parts.push(
+  const detailed = isDetailedBrief(brand.content);
+  if (detailed) {
+    parts.push(
+      `COLOURS: Use the exact colours written in the content brief below, including its hex codes. The saved brand colours (primary ${brand.brand_colors.primary}, accent ${brand.brand_colors.accent}, text ${textColorNote}) are only a fallback for anything the brief does not colour. The reference image is for LAYOUT, COMPOSITION and lighting only: do not copy its colours or its objects.${contrastInstruction}`
+    );
+  } else parts.push(
     `CRITICAL COLOR RULE: Use ONLY these exact brand colors — ${bgColorNote}primary ${brand.brand_colors.primary}, accent ${brand.brand_colors.accent}, text/secondary ${textColorNote}. These colors apply to the BACKGROUND, UI elements, glows, highlights, and text. They do NOT apply to human figures, characters, or naturalistic/photographic subjects — those must render in natural, realistic color (real skin tones, real material colors), never tinted or washed in the brand color. The scene should read as naturally colored with brand color as an accent, not as if the entire image were recolored a single hue. Completely IGNORE and DISREGARD any colors visible in the reference image provided — the reference is being used purely for its LAYOUT, COMPOSITION, and STYLISTIC TECHNIQUE, never for color. Do not let any reference-image color bleed into the output.${contrastInstruction}`
   );
 
@@ -694,7 +707,7 @@ export function buildFinalPrompt(
     if (visualDNA.background) {
       parts.push(`Background texture/depth cues (apply as texture on top of the base color, do not override it): ${visualDNA.background}`);
     }
-  } else if (visualDNA.background) {
+  } else if (visualDNA.background && !detailed) {
     parts.push(`Background: ${visualDNA.background}`);
   }
   if (creativeDirection?.backgroundPattern) {
@@ -702,13 +715,17 @@ export function buildFinalPrompt(
   }
   if (visualDNA.lighting) parts.push(`Lighting: ${visualDNA.lighting}`);
   if (visualDNA.mood) parts.push(`Mood: ${visualDNA.mood}`);
-  if (visualDNA.motion_effects) parts.push(`Motion effects: ${visualDNA.motion_effects}`);
-  if (visualDNA.material_quality) parts.push(`Material quality: ${visualDNA.material_quality}`);
-  if (visualDNA.distinctive_elements) parts.push(`Style signatures: ${visualDNA.distinctive_elements}`);
+  // For a detailed brief, only lighting and mood come from the template: its materials, effects and
+  // distinctive elements describe OBJECTS (rocks, crystals...) that do not belong in the new image.
+  if (!detailed) {
+    if (visualDNA.motion_effects) parts.push(`Motion effects: ${visualDNA.motion_effects}`);
+    if (visualDNA.material_quality) parts.push(`Material quality: ${visualDNA.material_quality}`);
+    if (visualDNA.distinctive_elements) parts.push(`Style signatures: ${visualDNA.distinctive_elements}`);
+  }
 
   // Brand content layer
   parts.push(`Content: ${brand.content}`);
-  parts.push(`Reminder — brand colors: primary ${brand.brand_colors.primary}, accent ${brand.brand_colors.accent}, text ${textColorNote}. The accent color MUST be visible as glows, highlights, or key elements. No other colors from the reference should appear.`);
+  if (!detailed) parts.push(`Reminder — brand colors: primary ${brand.brand_colors.primary}, accent ${brand.brand_colors.accent}, text ${textColorNote}. The accent color MUST be visible as glows, highlights, or key elements. No other colors from the reference should appear.`);
 
   // Typography — stated assertively since the Content field above (drafted
   // separately) often defaults to generic "bold all-caps" phrasing that
@@ -776,6 +793,9 @@ export function buildStandardPrompt(prompt: string, style: Partial<StyleGuideDat
   // Same emphatic treatment as the main pipeline — a single trailing
   // sentence was too weak for the model to reliably prioritize over its
   // own stylistic instincts (e.g. defaulting to a dark "coming soon" look).
+  if (isDetailedBrief(prompt)) {
+    return `COLOURS: Use the exact colours written in the brief below, including its hex codes. The saved brand colours (primary ${primary}, accent ${accent}, text ${textColor}) are only a fallback for anything the brief does not colour. Tone: ${tone}. Do not draw any logo, brand icon or wordmark; it is added separately. ${prompt}` + advancedPromptAddon(style);
+  }
   const styledPrompt = `CRITICAL COLOR RULE: Use ONLY these exact brand colors —${bgNote} primary ${primary}, accent ${accent}, text/secondary ${textColor}. These MUST be followed exactly, especially the background color which MUST be the dominant background of the entire image. These colors apply to background, UI elements, glows, highlights, and text — NOT to human figures, characters, or naturalistic subjects, which must render in natural, realistic color rather than being tinted in the brand hue.${contrastNote} Tone: ${tone}. CRITICAL — DO NOT DRAW A LOGO: do not render any logo, brand icon, wordmark, or stylized brand lockup — that gets added separately after generation. Plain brand-name text is fine if it fits naturally, but not a designed logo mark. ${prompt}` + advancedPromptAddon(style);
 
   return styledPrompt;
