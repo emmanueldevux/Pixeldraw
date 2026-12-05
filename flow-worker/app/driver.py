@@ -750,24 +750,27 @@ class PlaywrightFlowDriver(Driver):
                 print("[stealth] Starting robust 3-dots menu download sequence...")
                 try:
                
-                  # --- STEP 1: Find and click the 3-dots menu ---
+                                     # --- STEP 1: Find and click the 3-dots menu on the generated image ---
                     print("[stealth] Step 1: Looking for the 3-dots menu on the generated image...")
                     
                     try:
-                        # Find all the 3-dots buttons
+                        # Find ALL 3-dots buttons
                         dots_buttons = page.locator("button[aria-label='More options']")
                         count = await dots_buttons.count()
                         print(f"[stealth] Found {count} 3-dots buttons on the page.")
                         
-                        # The generated image is the FIRST one in the grid (top-left).
-                        # The reference image is the second one.
-                        # We always want the first one.
-                        target_btn = dots_buttons.first
+                        # The generated image is the LAST image in the grid (the newest one).
+                        # We use `.last` to grab the bottom-right generated image.
+                        # We ignore the reference image which is `.first` or `.nth(1)`.
+                        target_btn = dots_buttons.last
                         
                         # Hover over the parent card to make the button visible
                         parent_card = target_btn.locator("xpath=../..")
                         await parent_card.hover(force=True)
                         await page.wait_for_timeout(1000)
+                        
+                        # TAKE A SCREENSHOT RIGHT HERE SO WE CAN SEE WHAT IS HOVERED
+                        await snap(page, "debug_hovered_card")
                         
                         # Click the button
                         await target_btn.click(force=True, timeout=5000)
@@ -778,15 +781,16 @@ class PlaywrightFlowDriver(Driver):
                         raise Exception(f"Failed to click 3-dots menu: {e}")
                         
                     await page.wait_for_timeout(2000) # Wait for menu to animate open
+                    
                     # --- STEP 2: Find and click "Download" ---
                     print("[stealth] Step 2: Looking for the 'Download' menu item...")
                     download_option = page.locator("text='Download'").first
                     
                     try:
-                        # Increase timeout to 10 seconds in case the menu is slow to load
                         await download_option.wait_for(state="visible", timeout=10000)
                         await download_option.click(force=True)
                     except Exception as e:
+                        await snap(page, "debug_step2_download_failed")
                         await page.screenshot(path="debug_step2_download_failed.png")
                         raise Exception(f"Could not find or click 'Download' in the menu: {e}")
                         
@@ -824,6 +828,7 @@ class PlaywrightFlowDriver(Driver):
 
                     download = await download_info.value
                     print(f"✅ Download caught by Playwright: {download.suggested_filename}")
+                    
                     # --- STEP 5: done ---
 
                     path = await download.path()
