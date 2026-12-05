@@ -277,12 +277,25 @@ async def apply_flow_settings(page, aspect: str) -> str:
         models = await visible_matches(re.compile(r"Nano Banana|Imagen", re.I))
         if models:
             current = " ".join((await models[0][1].inner_text()).split())
-            if current.lower().endswith(want_model.lower()):
-                ok_model = True
+            
+            # FORCE check: If we want Pro, but the button doesn't say Pro, we click it.
+            if "pro" in want_model.lower():
+                if "pro" not in current.lower():
+                    print(f"[stealth] Forcing Nano Banana Pro. Current is '{current}'")
+                    await models[0][1].click(force=True, timeout=3000)
+                    await page.wait_for_timeout(1000)
+                    # Click the Pro option specifically
+                    ok_model = await click_top(re.compile(r".*Pro.*", re.I))
+                else:
+                    ok_model = True
             else:
-                await models[0][1].click(force=True, timeout=3000)
-                await page.wait_for_timeout(600)
-                ok_model = await click_top(re.compile(rf"^\W*{re.escape(want_model)}\s*$", re.I))
+                # Standard logic for other models
+                if current.lower().endswith(want_model.lower()):
+                    ok_model = True
+                else:
+                    await models[0][1].click(force=True, timeout=3000)
+                    await page.wait_for_timeout(600)
+                    ok_model = await click_top(re.compile(rf"^\W*{re.escape(want_model)}\s*$", re.I))
 
         ok_count = await click_top(re.compile(r"^\s*x1\s*$"))
         print(f"[stealth] Flow settings: image={ok_mode} model={want_model}:{ok_model} aspect={want}:{ok_aspect} count=x1:{ok_count}")
