@@ -288,3 +288,4 @@ PRJ: detailed briefs also skip the template's composition text (it named rocks);
 PRJ: Flow prompt — compaction accepts up to 1.3x limit, fallback trim keeps the user's brief first, detailed briefs skip the template's typography text
 PRJ: template DNA must not name objects; shortening step may not add objects/surfaces the brief lacks
 PRJ: with manual mode off, the chat shows the Flow prompt and trace under the generated image (FLOW_SHOW_PROMPT=0 hides it); debug note not fed back to the model
+PRJ: Flow failures — chat now says what went wrong in plain words (paused accounts, download, prompt box) with the worker's raw reason; the full failed job is logged as [FLOW] worker job failed

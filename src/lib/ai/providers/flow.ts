@@ -98,7 +98,17 @@ export async function flowGenerateImage(
     if (!st || !st.ok) continue; // a brief network blip: keep polling
     const data = await st.json();
     if (data.status === "done" && data.url) return { url: data.url, revisedPrompt: request.prompt, flowDebug: { prompt, attachments: attachmentUrls, reference, trace: prepared.trace, original: String(request.prompt), beforeCompact } };
-    if (data.status === "failed") throw new Error(`Nano Banana worker error: failed — ${data.error || "unknown"}`);
+    if (data.status === "failed") {
+      // "failed_after_3_attempts" alone says nothing. Log the whole job and add any real reason the worker sent.
+      console.error("[FLOW] worker job failed:", JSON.stringify(data).slice(0, 1500));
+      const parts: string[] = [];
+      const add = (v: unknown) => { if (typeof v === "string" && v.trim() && !parts.includes(v.trim())) parts.push(v.trim()); };
+      add(data.error); add(data.last_error); add(data.reason); add(data.detail);
+      const list = Array.isArray(data.attempts) ? data.attempts : Array.isArray(data.errors) ? data.errors : [];
+      const last = list[list.length - 1];
+      add(typeof last === "string" ? last : last?.error);
+      throw new Error(`Nano Banana worker error: failed — ${parts.join(" — ").slice(0, 400) || "unknown"}`);
+    }
   }
   throw new Error("Nano Banana worker error: timed out waiting for the image");
 }

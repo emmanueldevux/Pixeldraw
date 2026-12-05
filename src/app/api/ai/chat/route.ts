@@ -107,6 +107,18 @@ function guestAllowed(ip: string): boolean {
   return true;
 }
 
+// Turn a Nano Banana worker error into a plain sentence, and keep the raw reason after it.
+function friendlyFlowError(raw: string): string {
+  const msg = raw.replace(/^Nano Banana worker error:\s*(failed\s*—\s*)?/i, "").trim();
+  const m = msg.toLowerCase();
+  let plain = "";
+  if (m.includes("no_accounts_available")) plain = "All the Flow accounts are paused, so nothing was sent. Reset them on the worker.";
+  else if (m.includes("download")) plain = "Flow made the image, but the worker could not download it.";
+  else if (m.includes("focus the prompt box")) plain = "The worker could not type into Flow's prompt box (a popup or dialog was probably in the way).";
+  else if (m.includes("timed out")) plain = "Flow took too long to make the image.";
+  return plain ? `${plain} (${msg.slice(0, 220)})` : msg.slice(0, 260);
+}
+
 type FlowNoteData = { prompt: string; attachments: string[]; reference: string | null; trace: string; original: string; beforeCompact: string };
 function flowNote(heading: string, askText: string, d: FlowNoteData): string {
   const link = (u: string | null, label: string) => (u ? (u.startsWith("http") ? `- ${label}: ${u}` : `- ${label}: (attached image)`) : "");
@@ -532,7 +544,7 @@ const imageResponse = packImage ? { url: packImage } : await generateImage(
         } else {
           console.error("[CHAT] ❌ Auto image generation failed:", err);
           // The reference-less fallback no longer retries silently, so say why there is no image.
-          manualNote = `\n\n---\n**The image could not be made:** ${String((err as Error)?.message || err).slice(0, 200)}. Please try again.`;
+          manualNote = `\n\n---\n**The image could not be made:** ${friendlyFlowError(String((err as Error)?.message || err))} Please try again.`;
         }
       }
     }
