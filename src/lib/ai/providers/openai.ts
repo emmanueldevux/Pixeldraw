@@ -984,6 +984,13 @@ export async function prepareForFlow(request: {
 
   const brains = flowBrains();
 
+  // PROMPT_MODE=direct: skip the whole prompt writer. Flow gets the chat model's prompt as it is
+  // (plus the product rule), with the same references. Use it to see what the rewriting adds or loses.
+  if ((process.env.PROMPT_MODE || "").toLowerCase() === "direct") {
+    const direct = request.prompt + (request.productImage ? PRODUCT_RULE : "");
+    return { prompt: direct, reference, structured: false, trace: "PROMPT_MODE=direct: the prompt writer was skipped. Flow gets the chat model's prompt as written." };
+  }
+
   let prompt: string | null = null;
   const trace: string[] = [];
   if (refs.length > 0) {
