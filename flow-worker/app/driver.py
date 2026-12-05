@@ -750,42 +750,47 @@ class PlaywrightFlowDriver(Driver):
                 print("[stealth] Starting robust 3-dots menu download sequence...")
                 try:
                
-                    # --- STEP 1: Find and click the 3-dots menu ---
-                    print("[stealth] Step 1: Looking for the 3-dots menu...")
+                  # --- STEP 1: Find and click the 3-dots menu ---
+                    print("[stealth] Step 1: Looking for the 3-dots menu on the generated image...")
                     
-                    # Target the FIRST image on the page (top-left, the generated one)
                     try:
-                        img = page.locator("img").first
-                        card = img.locator("xpath=..") 
-                        await card.hover(force=True)
+                        # Find all the 3-dots buttons
+                        dots_buttons = page.locator("button[aria-label='More options']")
+                        count = await dots_buttons.count()
+                        print(f"[stealth] Found {count} 3-dots buttons on the page.")
+                        
+                        # The generated image is the FIRST one in the grid (top-left).
+                        # The reference image is the second one.
+                        # We always want the first one.
+                        target_btn = dots_buttons.first
+                        
+                        # Hover over the parent card to make the button visible
+                        parent_card = target_btn.locator("xpath=../..")
+                        await parent_card.hover(force=True)
                         await page.wait_for_timeout(1000)
-                    except Exception as e:
-                        print(f"[stealth] Hover failed (proceeding anyway): {e}")
-
-                    # Force Playwright to physically click the FIRST 3-dots button
-                    try:
-                        dots_btn = page.locator("button[aria-label='More options']").first
-                        await dots_btn.wait_for(state="visible", timeout=5000)
-                        await dots_btn.click(force=True, timeout=5000)
+                        
+                        # Click the button
+                        await target_btn.click(force=True, timeout=5000)
                         print("[stealth] Clicked 3-dots menu on the generated image.")
+                        
                     except Exception as e:
                         await page.screenshot(path="debug_step1_dots_failed.png")
                         raise Exception(f"Failed to click 3-dots menu: {e}")
                         
-                    await page.wait_for_timeout(1500) # Let menu animate in
-                    
+                    await page.wait_for_timeout(2000) # Wait for menu to animate open
                     # --- STEP 2: Find and click "Download" ---
                     print("[stealth] Step 2: Looking for the 'Download' menu item...")
                     download_option = page.locator("text='Download'").first
                     
                     try:
-                        await download_option.wait_for(state="visible", timeout=5000)
+                        # Increase timeout to 10 seconds in case the menu is slow to load
+                        await download_option.wait_for(state="visible", timeout=10000)
                         await download_option.click(force=True)
                     except Exception as e:
                         await page.screenshot(path="debug_step2_download_failed.png")
                         raise Exception(f"Could not find or click 'Download' in the menu: {e}")
                         
-                    await page.wait_for_timeout(1500) # Let submenu animate in
+                    await page.wait_for_timeout(2000) # Let submenu animate in
                     
                     # --- STEP 3: Find the resolution option (1K or 2K) ---
                     print("[stealth] Step 3: Looking for resolution options (1K or 2K)...")
@@ -793,13 +798,13 @@ class PlaywrightFlowDriver(Driver):
                     target_option = None
                     
                     try:
-                        if await page.locator("text='2K'").first.is_visible(timeout=2000):
+                        if await page.locator("text='2K'").first.is_visible(timeout=3000):
                             print("  -> Found '2K' option.")
                             target_option = page.locator("text='2K'").first
-                        elif await page.locator("text='1K'").first.is_visible(timeout=2000):
+                        elif await page.locator("text='1K'").first.is_visible(timeout=3000):
                             print("  -> Found '1K' option.")
                             target_option = page.locator("text='1K'").first
-                        elif await page.locator("text='Original'").first.is_visible(timeout=2000):
+                        elif await page.locator("text='Original'").first.is_visible(timeout=3000):
                             print("  -> Found 'Original' option.")
                             target_option = page.locator("text='Original'").first
                         else:
@@ -818,8 +823,8 @@ class PlaywrightFlowDriver(Driver):
                         await target_option.click(force=True)
 
                     download = await download_info.value
-                    
                     print(f"✅ Download caught by Playwright: {download.suggested_filename}")
+                    # --- STEP 5: done ---
 
                     path = await download.path()
                     print(f"[stealth] File saved by Playwright at: {path}")
