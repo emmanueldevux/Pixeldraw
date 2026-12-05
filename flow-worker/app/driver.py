@@ -854,8 +854,15 @@ class PlaywrightFlowDriver(Driver):
 
                 except Exception as e:
                     print(f"❌ Failed to click and download image: {e}")
+                    
+                    # Take a screenshot of the exact failure state
+                    await snap(page, "debug_download_failed_general")
                     await page.screenshot(path="debug_download_failed_general.png")
-                    raise Retryable(f"Failed to download the generated image: {e}")
+                    
+                    # CRITICAL FIX: Raise a standard Exception, NOT Retryable.
+                    # This stops the pool from marking the account as "failed" and moving to the next one.
+                    # It fails the job once with a clear reason.
+                    raise Exception(f"Download menu error (Do not retry account): {e}")
 
             except PWTimeout as e:
                 raise Retryable(f"timed out: {str(e)[:120]}")
