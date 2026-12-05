@@ -731,8 +731,10 @@ export function buildFinalPrompt(
   // separately) often defaults to generic "bold all-caps" phrasing that
   // doesn't match the brand's actual reference. This line is the real
   // source of truth for case/weight and overrides anything implied above.
-  if (visualDNA.typography_style) {
+  if (visualDNA.typography_style && !detailed) {
     parts.push(`CRITICAL TYPOGRAPHY RULE: The brand's actual reference shows this exact type treatment — ${visualDNA.typography_style}. This is the ONLY source for font WEIGHT — follow it exactly, per text level (the headline may be Bold while the subheading and body text are Regular or Medium; do not apply the headline's boldness to every piece of text). Font shape/personality (in the spirit of ${brand.font}): ${getFontStyleDescriptor(brand.font)} — this describes letterform SHAPE and character only, it does NOT specify weight; weight comes exclusively from the extracted description above. Do not default to all-caps or maximum boldness anywhere unless the extracted description explicitly says so for that specific text level.`);
+  } else if (detailed) {
+    parts.push(`Typography: follow the fonts, weights and text exactly as the brief states them; ${getFontStyleDescriptor(brand.font)} where it does not say.`);
   } else {
     parts.push(`Typography: moderate weight, natural mixed-case (not all-caps by default), ${getFontStyleDescriptor(brand.font)} (in the spirit of ${brand.font}), clear but proportionate size hierarchy.`);
   }
@@ -945,7 +947,10 @@ function trimFlowPrompt(prompt: string, max: number): string {
   const parts = prompt.split(/(?=CRITICAL )/);
   const boiler = (x: string) => /^CRITICAL (COLOR RULE|— DO NOT DRAW A LOGO)/.test(x);
   const head = `${hex.length ? `Brand colours only: ${hex.join(", ")} (ignore colours in the reference). ` : ""}No logo, no extra text. `;
-  const body = [...parts.filter((x) => !boiler(x)), ...parts.filter(boiler)].join(" ").replace(/\s+/g, " ").trim();
+  let body = [...parts.filter((x) => !boiler(x)), ...parts.filter(boiler)].join(" ").replace(/\s+/g, " ").trim();
+  // The user's own brief ("Content: ...") is the most important part: put it first so a cut never drops it.
+  const m = body.match(/Content: ([\s\S]*?)(?= Reminder — brand colors| CRITICAL | Typography:| Composition:| Creative accent| Ultra high quality|$)/);
+  if (m) body = `${m[1].trim()} ${body.replace(m[0], "").trim()}`;
   const text = head + body;
   if (text.length <= max) return text;
   const cut = text.slice(0, max);
@@ -968,7 +973,7 @@ export async function compactFlowPrompt(prompt: string): Promise<string> {
         max_tokens: 900,
       });
       const out = (r.choices[0]?.message?.content || "").replace(/\s+/g, " ").trim();
-      if (out.length > 200 && out.length <= max) {
+      if (out.length > 200 && out.length <= Math.round(max * 1.3)) {
         console.log(`[FLOW] prompt compacted by ${brain.name}: ${prompt.length} -> ${out.length} chars`);
         return out;
       }
