@@ -792,20 +792,43 @@ class PlaywrightFlowDriver(Driver):
                         
                     await page.wait_for_timeout(1500) # Let submenu animate in
                     
-                    # --- STEP 3: Find and click "2K" ---
-                    print("[stealth] Step 3: Looking for the '2K' submenu option...")
-                    two_k_option = page.locator("text='2K'").first
+                    # --- STEP 3: Find the resolution option (1K or 2K) ---
+                    print("[stealth] Step 3: Looking for resolution options (1K or 2K)...")
+                    
+                    # Wait for the submenu to actually animate in
+                    await page.wait_for_timeout(1500) 
+                    
+                    target_option = None
                     
                     try:
-                        await two_k_option.wait_for(state="visible", timeout=5000)
+                        # Try finding "2K" first
+                        if await page.locator("text='2K'").first.is_visible(timeout=2000):
+                            print("  -> Found '2K' option.")
+                            target_option = page.locator("text='2K'").first
+                        # If not, try "1K"
+                        elif await page.locator("text='1K'").first.is_visible(timeout=2000):
+                            print("  -> Found '1K' option.")
+                            target_option = page.locator("text='1K'").first
+                        # If neither, try looking for "Original"
+                        elif await page.locator("text='Original'").first.is_visible(timeout=2000):
+                            print("  -> Found 'Original' option.")
+                            target_option = page.locator("text='Original'").first
+                        else:
+                            # TAKE A SCREENSHOT RIGHT HERE IF NOTHING IS FOUND
+                            print("  -> ❌ Could not find 1K, 2K, or Original. Taking screenshot...")
+                            await page.screenshot(path="debug_menu_options_failed.png")
+                            raise Exception("Could not find resolution option. See debug_menu_options_failed.png")
+                            
                     except Exception as e:
-                        await page.screenshot(path="debug_step3_2k_failed.png")
-                        raise Exception(f"Could not find '2K' in the submenu: {e}")
-                    
+                        # Catch any Playwright timeouts and take a screenshot
+                        await page.screenshot(path="debug_menu_options_failed.png")
+                        await snap(page, "debug_menu_failed")
+                        raise Exception(f"Failed to find download option: {e}")
+
                     # --- STEP 4: Catch the download ---
-                    print("[stealth] Step 4: Clicking '2K' and waiting for download...")
-                    async with page.expect_download(timeout=20000) as download_info:
-                        await two_k_option.click(force=True)
+                    print(f"[stealth] Step 4: Clicking download option and waiting for file...")
+                    async with page.expect_download(timeout=30000) as download_info:
+                        await target_option.click(force=True)
 
                     download = await download_info.value
                     print(f"✅ Download caught by Playwright: {download.suggested_filename}")
