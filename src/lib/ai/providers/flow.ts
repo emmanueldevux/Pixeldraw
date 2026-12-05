@@ -64,7 +64,7 @@ export async function flowGenerateImage(
   console.log("[FLOW] original request prompt:", String(request.prompt).slice(0, 4000));
   console.log("[FLOW] FINAL prompt sent to Flow (" + prompt.length + " chars):", prompt);
   console.log("[FLOW] prompt:", prepared.structured ? "structured (same as OpenAI)" : "standard brand prompt",
-    "| attachments:", attachments.length, "| reference:", reference ? "yes" : "no");
+    "| attachments:", attachments.length, "| reference:", reference && process.env.FLOW_USE_REFERENCE !== "0" ? "yes" : "no (FLOW_USE_REFERENCE=0)");
 
   if (process.env.FLOW_MANUAL === "1") throw new FlowManualHandoff(prompt, attachmentUrls, reference, prepared.trace, String(request.prompt), beforeCompact);
 
@@ -84,7 +84,9 @@ export async function flowGenerateImage(
   const submit = await fetch(`${root}/jobs`, {
     method: "POST",
     headers: { "Content-Type": "application/json", ...auth },
-    body: JSON.stringify({ prompt, size: request.size, attachments: attachmentUrls, reference }),
+    // FLOW_USE_REFERENCE=0: do not upload the template image into Flow. The prompt still carries the template's
+    // style (visual DNA); this just skips the upload that the worker's download step trips over.
+    body: JSON.stringify({ prompt, size: request.size, attachments: attachmentUrls, reference: process.env.FLOW_USE_REFERENCE === "0" ? null : reference }),
     signal: AbortSignal.timeout(60_000),
   });
   if (!submit.ok) throw new Error(`Nano Banana worker error: ${submit.status} — ${await errDetail(submit)}`);
