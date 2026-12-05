@@ -317,6 +317,8 @@ export async function extractVisualDNA(
 
 CRITICAL: The brand's own colors will be applied separately and MUST override anything in this reference. Do NOT mention specific colors, hex codes, or color names in any field below except "color_palette". Describe backgrounds, lighting, materials, and effects purely in terms of shape, direction, placement, texture, and intensity — as if the image were grayscale.
 
+ALSO CRITICAL: describe the STYLE only. Do NOT name any object, subject, scenery, ground or surface that appears in the reference (no rocks, terrain, products, people, devices, icons) in any field. The new image has its own subject; naming the reference's objects makes them appear in it.
+
 {
   "background": "structure only: gradient direction/shape, texture, depth, layering — no color words",
   "lighting": "structure only: direction, rim light placement, glow shape/intensity, light trail paths — no color words",
@@ -932,7 +934,7 @@ const FLOW_PROMPT_MAX = Number(process.env.FLOW_PROMPT_MAX || 1800);
 
 const COMPACT_RULES = (max: number) => `Rewrite this image-generation brief as ONE compact brief of at most ${max - 150} characters.
 Keep, in this order of priority:
-1. The main subject/object, the surface it sits on, and the background, as described.
+1. The main subject/object and the background, exactly as the brief describes them. Never add objects, surfaces, scenery or details the brief does not mention.
 2. Lighting, mood and material quality.
 3. Layout: where each element sits and how text is aligned.
 4. Typography: the weight and size of each text level (headline vs subheading vs body), as described.
