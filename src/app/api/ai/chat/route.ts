@@ -495,7 +495,19 @@ const imageResponse = packImage ? { url: packImage } : await generateImage(
         if (err instanceof FlowManualHandoff) {
           const link = (u: string | null, label: string) => (u ? (u.startsWith("http") ? `- ${label}: ${u}` : `- ${label}: (attached image, upload it by hand)`) : "");
           manualNote = [
-            "\n\n---\n**Manual mode: nothing was sent to Flow.** Paste this into Flow:\n",
+            "\n\n---\n**Manual mode: nothing was sent to Flow.**\n",
+            "**Trace, step by step**",
+            `1. You typed: ${askText.slice(0, 400)}`,
+            "2. The chat model turned that into this image prompt:",
+            "```",
+            err.original.slice(0, 2500),
+            "```",
+            "3. Prompt writer details:",
+            "```",
+            err.trace || "(none)",
+            "```",
+            `4. After assembly: ${err.beforeCompact.length} chars, then shortened to ${err.prompt.length} chars for Flow.\n`,
+            "**Paste this into Flow:**\n",
             `Prompt (${err.prompt.length} chars):`,
             "```",
             err.prompt,

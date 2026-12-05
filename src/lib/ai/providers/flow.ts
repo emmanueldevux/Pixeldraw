@@ -13,7 +13,7 @@ import { persistDataImage } from "@/lib/storage";
 
 /** Thrown instead of submitting when FLOW_MANUAL=1: carries everything needed to run the job by hand in Flow. */
 export class FlowManualHandoff extends Error {
-  constructor(public prompt: string, public attachments: string[], public reference: string | null) {
+  constructor(public prompt: string, public attachments: string[], public reference: string | null, public trace: string = "", public original: string = "", public beforeCompact: string = "") {
     super("Flow manual mode: nothing was submitted");
   }
 }
@@ -59,13 +59,14 @@ export async function flowGenerateImage(
   const attachmentUrls = await Promise.all(attachments.map((a) => toCdn(a) as Promise<string>));
   const reference = await toCdn(prepared.reference);
   const rules = brandRulesText();
-  const prompt = await compactFlowPrompt(rules ? `${prepared.prompt}\n\n${rules}` : prepared.prompt);
+  const beforeCompact = rules ? `${prepared.prompt}\n\n${rules}` : prepared.prompt;
+  const prompt = await compactFlowPrompt(beforeCompact);
   console.log("[FLOW] original request prompt:", String(request.prompt).slice(0, 1500));
   console.log("[FLOW] FINAL prompt sent to Flow (" + prompt.length + " chars):", prompt);
   console.log("[FLOW] prompt:", prepared.structured ? "structured (same as OpenAI)" : "standard brand prompt",
     "| attachments:", attachments.length, "| reference:", reference ? "yes" : "no");
 
-  if (process.env.FLOW_MANUAL === "1") throw new FlowManualHandoff(prompt, attachmentUrls, reference);
+  if (process.env.FLOW_MANUAL === "1") throw new FlowManualHandoff(prompt, attachmentUrls, reference, prepared.trace, String(request.prompt), beforeCompact);
 
   // Submit the job, then poll it. One long request would be cut off by Node's 5-minute header timeout,
   // and a Nano Banana ad can take longer than that.

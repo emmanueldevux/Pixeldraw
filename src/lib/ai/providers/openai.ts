@@ -496,7 +496,7 @@ export async function prepareStructuredPrompt(
   console.log(finalPrompt);
   console.log("[OPENAI] Step 3: ===== END FULL FINAL PROMPT =====");
 
-  return { finalPrompt, direction, basePromptJSON };
+  return { finalPrompt, direction, basePromptJSON, visualSubject, borrowedTechnique };
 }
 
 async function structuredPipeline(
@@ -969,7 +969,7 @@ export async function prepareForFlow(request: {
   platform?: string;
   brandName?: string | null;
   productImage?: string | null;
-}): Promise<{ prompt: string; reference: string | null; structured: boolean }> {
+}): Promise<{ prompt: string; reference: string | null; structured: boolean; trace: string }> {
   const refs = request.referenceImages || [];
   const style = request.styleGuide;
 
@@ -985,6 +985,7 @@ export async function prepareForFlow(request: {
   const brains = flowBrains();
 
   let prompt: string | null = null;
+  const trace: string[] = [];
   if (refs.length > 0) {
     for (const brain of brains) {
       try {
@@ -992,14 +993,23 @@ export async function prepareForFlow(request: {
           request.platform, request.brandName, request.productImage || null);
         prompt = r.finalPrompt;
         console.log(`[FLOW] prompt written by: ${brain.name}`);
+        trace.push(`Prompt writer: ${brain.name} (references: ${refs.length}, the style reference sent to Flow has its colour removed)`);
+        trace.push(`Layout picked: ${r.direction.layoutName} | background: ${r.direction.backgroundPattern}`);
+        trace.push(`Main subject it decided on (replaces what you may have asked for): ${r.visualSubject || "(none)"}`);
+        trace.push(`Borrowed technique: ${r.borrowedTechnique || "(none)"}`);
+        trace.push(`Reference DNA read from the template image(s): ${JSON.stringify(r.basePromptJSON).slice(0, 900)}`);
         break;
       } catch (err) {
         console.error(`[FLOW] prompt brain '${brain.name}' failed, trying the next one:`, err);
+        trace.push(`Prompt writer '${brain.name}' FAILED: ${String((err as Error)?.message || err).slice(0, 160)}`);
       }
     }
     if (!prompt) console.error("[FLOW] no prompt brain worked, using the standard brand prompt");
+  } else {
+    trace.push("No template or reference images, so the prompt writer was skipped (standard brand prompt).");
   }
   const structured = !!prompt;
   if (!prompt) prompt = buildStandardPrompt(request.prompt, style) + (request.productImage ? PRODUCT_RULE : "");
-  return { prompt, reference, structured };
+  if (!structured) trace.push("Used the generic standard brand prompt (your words wrapped in brand colours and tone).");
+  return { prompt, reference, structured, trace: trace.join("\n") };
 }

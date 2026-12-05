@@ -280,3 +280,4 @@ PRJ: Voxa renamed Voice Engine
 PRJ: Voice Engine clone/design buttons have light bg, darker on hover
 PRJ: browser tab title, auth layout, sidebar and email footer say MakeSocial instead of Uxlly
 PRJ: Voice Engine opens the login popup (AuthGate) for generate/clone/design when signed out, replays the action after sign-in
+PRJ: manual mode now prints a step-by-step trace (what you typed, chat-model prompt, prompt-writer picks, size before/after shortening)
