@@ -864,7 +864,7 @@ class PlaywrightFlowDriver(Driver):
                     await snap(page, "debug_download_failed_general")
                     await page.screenshot(path="debug_download_failed_general.png")
                     
-                    raise Exception(f"Download menu error (Do not retry account): {e}")
+                    raise Retryable(f"Download click sequence failed: {e}")
 
             except PWTimeout as e:
                 raise Retryable(f"timed out: {str(e)[:120]}")
