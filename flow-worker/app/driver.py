@@ -488,9 +488,8 @@ class PlaywrightFlowDriver(Driver):
             launch_kwargs = {
                 "headless": True,
                 "channel": "chrome",
-                "no_viewport": True,
+                "viewport": {"width": 1920, "height": 1080},
                 "args": [
-                    "--start-maximized",
                     "--disable-blink-features=AutomationControlled",
                     "--disable-dev-shm-usage",
                 ],
