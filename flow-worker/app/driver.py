@@ -781,73 +781,11 @@ class PlaywrightFlowDriver(Driver):
                 # Clear any popups that appeared during generation (e.g. "Claim Flow credits")
                 await _kill_all_popups(page)
 
-                print("[stealth] Starting robust 3-dots menu download sequence...")
-                try:
-                    # --- AI VISION SEQUENCE ---
-                    print("[stealth] Starting AI Vision sequence for downloading...")
-
-                    # Get viewport size for coordinate scaling (Gemini returns 0-1000 normalized coords)
-                    vp = await page.evaluate("() => ({ w: window.innerWidth, h: window.innerHeight })")
-                    vw, vh = vp["w"], vp["h"]
-                    print(f"[stealth] Viewport size: {vw}x{vh}")
-
-                    # 1. Click the generated image to open its overlay/detail view
-                    # The image is the main content area, usually centered in the page
-                    print("[stealth] Clicking generated image to open overlay...")
-                    screenshot = await page.screenshot()
-                    x, y = await ask_ai_for_coordinates(
-                        screenshot,
-                        "Find the generated image in the center/left of the page. It is the large AI-generated image (NOT the small reference image on the right). Click the CENTER of this generated image.",
-                        viewport_w=vw, viewport_h=vh
-                    )
-                    print(f"  -> AI found image at: X={x}, Y={y}")
-                    await page.mouse.click(x, y)
-                    await page.wait_for_timeout(2000)
-
-                    # 2. Now find the 3-dots menu on the opened image overlay
-                    print("[stealth] Asking AI for the 3-dots menu coordinates...")
-                    screenshot = await page.screenshot()
-                    x, y = await ask_ai_for_coordinates(
-                        screenshot,
-                        "Find the 3-dots (⋮) or 'more_vert' menu icon button. It should be on or near the image that is currently displayed. Do NOT click the 3-dots in the top header/navigation bar. Look for the one associated with the image content.",
-                        viewport_w=vw, viewport_h=vh
-                    )
-                    print(f"  -> AI found 3-dots at: X={x}, Y={y}")
-                    await page.mouse.click(x, y)
-                    await page.wait_for_timeout(2000)
-
-                    # 3. Find and click "Download" in the dropdown menu
-                    print("[stealth] Asking AI for 'Download' menu coordinates...")
-                    screenshot = await page.screenshot()
-                    x, y = await ask_ai_for_coordinates(
-                        screenshot,
-                        "Find the 'Download' text option in the open dropdown/context menu. NOT 'Download project' — just 'Download'. It should be in the menu that just appeared.",
-                        viewport_w=vw, viewport_h=vh
-                    )
-                    print(f"  -> AI found Download at: X={x}, Y={y}")
-                    await page.mouse.click(x, y)
-                    await page.wait_for_timeout(2000)
-
-                    # 4. Find and click "1K" or "2K" resolution, catching the download
-                    print("[stealth] Asking AI for '1K' or '2K' resolution coordinates...")
-                    screenshot = await page.screenshot()
-                    x, y = await ask_ai_for_coordinates(
-                        screenshot,
-                        "Find the '1K' or '2K' resolution download button in the submenu that just appeared.",
-                        viewport_w=vw, viewport_h=vh
-                    )
-                    print(f"  -> AI found Resolution at: X={x}, Y={y}")
-
-                    print("[stealth] Clicking resolution and waiting for download...")
-                    async with page.expect_download(timeout=30000) as download_info:
-                        await page.mouse.click(x, y)
-
-                    download = await download_info.value
-                    print(f"✅ Download caught by Playwright: {download.suggested_filename}")
-
-                    path = await download.path()
+                # --- Helper: extract image bytes from a Playwright download ---
+                async def _extract_download(download_obj):
+                    """Read download, handle ZIP or raw image."""
+                    path = await download_obj.path()
                     print(f"[stealth] File saved by Playwright at: {path}")
-
                     try:
                         print("📦 Attempting to open as ZIP archive...")
                         with zipfile.ZipFile(path, 'r') as z:
@@ -865,19 +803,175 @@ class PlaywrightFlowDriver(Driver):
                                     print(f"  -> Extracting {name} from zip...")
                                     return data
                             raise Retryable(f"ZIP had no image files (contents: {names[:8]}). If these are .mp4 files Flow is in Video mode.")
-
                     except zipfile.BadZipFile:
                         print("🖼️ File is not a ZIP. Reading directly...")
                         with open(path, "rb") as f:
                             return f.read()
 
+                # --- Helper: click element by selector or AI vision fallback ---
+                async def _click_element(page, selectors: list[str], ai_prompt: str, label: str, vw: int, vh: int):
+                    """Try Playwright selectors first, fall back to AI vision."""
+                    for sel in selectors:
+                        try:
+                            el = page.locator(sel).first
+                            if await el.count() > 0 and await el.is_visible(timeout=2000):
+                                await el.click()
+                                print(f"[stealth] ✅ {label}: clicked via selector '{sel}'")
+                                return True
+                        except Exception:
+                            continue
+                    # Fall back to AI vision
+                    print(f"[stealth] Selectors missed for {label}, using AI vision...")
+                    screenshot = await page.screenshot()
+                    x, y = await ask_ai_for_coordinates(screenshot, ai_prompt, viewport_w=vw, viewport_h=vh)
+                    print(f"  -> AI found {label} at: X={x}, Y={y}")
+                    await page.mouse.click(x, y)
+                    return True
+
+                print("[stealth] Starting robust download sequence...")
+                try:
+                    # Get viewport size for coordinate scaling
+                    vp = await page.evaluate("() => ({ w: window.innerWidth, h: window.innerHeight })")
+                    vw, vh = vp["w"], vp["h"]
+                    print(f"[stealth] Viewport size: {vw}x{vh}")
+
+                    # ── STEP 1: Click generated image to open overlay ──
+                    print("[stealth] Step 1: Opening image overlay...")
+                    # Try clicking the largest <img> with http src (skip tiny icons)
+                    clicked = False
+                    try:
+                        clicked = await page.evaluate('''() => {
+                            let best = null, bestArea = 0;
+                            for (const img of document.querySelectorAll('img')) {
+                                const src = img.getAttribute('src') || '';
+                                if (!src.startsWith('http')) continue;
+                                const r = img.getBoundingClientRect();
+                                const area = r.width * r.height;
+                                if (area > bestArea && r.width > 100 && r.height > 100) {
+                                    best = img; bestArea = area;
+                                }
+                            }
+                            if (best) { best.click(); return true; }
+                            return false;
+                        }''')
+                        if clicked:
+                            print("[stealth] ✅ Step 1: clicked largest image via JS")
+                    except Exception:
+                        clicked = False
+                    if not clicked:
+                        await _click_element(page, [],
+                            "Find the generated image in the center/left of the page. It is the large AI-generated image (NOT the small reference image on the right). Click the CENTER of this generated image.",
+                            "generated image", vw, vh)
+                    await page.wait_for_timeout(2000)
+                    await snap(page, "debug_step_overlay_opened")
+
+                    # ── STEP 2: Click 3-dots menu ──
+                    print("[stealth] Step 2: Opening 3-dots menu...")
+                    three_dots_selectors = [
+                        'button[aria-label*="ore"]',          # "More", "More options"
+                        'button[aria-label*="ptions"]',       # "Options"
+                        '[data-icon="more_vert"]',
+                        'button:has(> [data-icon="more_vert"])',
+                        'button:has(> svg) >> nth=-1',        # last icon button (often 3-dots)
+                    ]
+                    await _click_element(page, three_dots_selectors,
+                        "Find the 3-dots (⋮) or 'more_vert' menu icon button. It should be on or near the image overlay toolbar (top right area, near share/delete icons). Do NOT click the browser's 3-dots.",
+                        "3-dots menu", vw, vh)
+                    await page.wait_for_timeout(1500)
+                    await snap(page, "debug_step_3dots_clicked")
+
+                    # ── STEP 3: Click "Download" in dropdown ──
+                    print("[stealth] Step 3: Clicking Download menu item...")
+                    download_selectors = [
+                        'text="Download"',
+                        '[role="menuitem"]:has-text("Download")',
+                        'li:has-text("Download")',
+                        'div[role="menu"] >> text=Download',
+                    ]
+                    await _click_element(page, download_selectors,
+                        "Find the 'Download' text option in the open dropdown/context menu. NOT 'Download project' — just 'Download'. It should be in the menu that just appeared.",
+                        "Download menu item", vw, vh)
+                    await page.wait_for_timeout(1500)
+                    await snap(page, "debug_step_download_clicked")
+
+                    # ── STEP 4: Click "1K" or "2K" resolution and catch download ──
+                    print("[stealth] Step 4: Selecting resolution and downloading...")
+                    resolution_selectors = [
+                        'text="2K"',
+                        'text="1K"',
+                        ':text-matches("^[12]K$")',
+                        'div:has-text("Original size")',
+                    ]
+                    # Try selectors with download catch
+                    downloaded = False
+                    for sel in resolution_selectors:
+                        try:
+                            el = page.locator(sel).first
+                            if await el.count() > 0 and await el.is_visible(timeout=2000):
+                                async with page.expect_download(timeout=30000) as download_info:
+                                    await el.click()
+                                download = await download_info.value
+                                print(f"✅ Download caught via selector '{sel}': {download.suggested_filename}")
+                                return await _extract_download(download)
+                        except Exception:
+                            continue
+
+                    # AI vision fallback for resolution
+                    print("[stealth] Selectors missed for resolution, using AI vision...")
+                    screenshot = await page.screenshot()
+                    x, y = await ask_ai_for_coordinates(screenshot,
+                        "Find the '1K' or '2K' resolution download button in the submenu/popup that is showing. Click '1K' if '2K' is not available.",
+                        viewport_w=vw, viewport_h=vh)
+                    print(f"  -> AI found resolution at: X={x}, Y={y}")
+                    async with page.expect_download(timeout=30000) as download_info:
+                        await page.mouse.click(x, y)
+                    download = await download_info.value
+                    print(f"✅ Download caught via AI vision: {download.suggested_filename}")
+                    return await _extract_download(download)
+
                 except Exception as e:
-                    print(f"❌ Failed to click and download image: {e}")
-                    
-                    await snap(page, "debug_download_failed_general")
-                    await page.screenshot(path="debug_download_failed_general.png")
-                    
-                    raise Retryable(f"Download click sequence failed: {e}")
+                    print(f"⚠️ 3-dots flow failed: {e}")
+                    await snap(page, "debug_3dots_failed")
+
+                    # ── FALLBACK: Try toolbar "Download media" button ──
+                    print("[stealth] Trying fallback: toolbar Download media button...")
+                    try:
+                        fallback_selectors = [
+                            'button[aria-label*="ownload"]',
+                            'a[aria-label*="ownload"]',
+                            '[data-icon="download"]',
+                            'button[aria-label*="ownload media"]',
+                        ]
+                        for sel in fallback_selectors:
+                            try:
+                                el = page.locator(sel).first
+                                if await el.count() > 0 and await el.is_visible(timeout=2000):
+                                    async with page.expect_download(timeout=30000) as download_info:
+                                        await el.click()
+                                    download = await download_info.value
+                                    print(f"✅ Fallback download caught via '{sel}': {download.suggested_filename}")
+                                    return await _extract_download(download)
+                            except Exception:
+                                continue
+
+                        # Last resort: AI vision for download button
+                        vp = await page.evaluate("() => ({ w: window.innerWidth, h: window.innerHeight })")
+                        vw, vh = vp["w"], vp["h"]
+                        screenshot = await page.screenshot()
+                        x, y = await ask_ai_for_coordinates(screenshot,
+                            "Find the download button (⬇️ arrow icon) in the top toolbar of the image overlay view. It may say 'Download media' on hover. It's near the share and delete icons.",
+                            viewport_w=vw, viewport_h=vh)
+                        print(f"  -> AI found download button at: X={x}, Y={y}")
+                        async with page.expect_download(timeout=30000) as download_info:
+                            await page.mouse.click(x, y)
+                        download = await download_info.value
+                        print(f"✅ Fallback AI download caught: {download.suggested_filename}")
+                        return await _extract_download(download)
+
+                    except Exception as e2:
+                        print(f"❌ All download methods failed: {e2}")
+                        await snap(page, "debug_download_failed_all")
+                        raise Retryable(f"Download failed - 3-dots: {e}, fallback: {e2}")
 
             except PWTimeout as e:
                 raise Retryable(f"timed out: {str(e)[:120]}")
