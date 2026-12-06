@@ -82,7 +82,7 @@ async def ask_ai_for_coordinates(screenshot_bytes: bytes, prompt_instruction: st
     
     try:
         response = client.models.generate_content(
-            model='gemini-1.5-flash',
+            model='gemini-3.5-flash-lite',
             contents=[
                 types.Part.from_bytes(data=screenshot_bytes, mime_type='image/jpeg'),
                 prompt

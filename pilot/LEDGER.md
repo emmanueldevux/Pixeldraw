@@ -292,3 +292,4 @@ PRJ: Flow failures — chat now says what went wrong in plain words (paused acco
 PRJ: FLOW_USE_REFERENCE=0 skips uploading the template image into Flow (prompt keeps the template's style); off by default
 PRJ: flow-worker requirements — add google-generativeai (driver.py imports it; worker crash-looped with ModuleNotFoundError after c9637df)
 PRJ: Voice tool — generation is now a background job the page polls (POST starts, GET ?job= checks), so the 280s timeout is gone; a redeploy mid-job loses it and the page says so
+PRJ: flow-worker driver — coordinate step now calls gemini-3.5-flash-lite (gemini-1.5-flash is retired; every Flow job failed with 'AI failed to parse coordinates'). GEMINI_API_KEY on Pixeldraw and FLOW-WORKER replaced with a key that authenticates (the old AQ key got 401 ACCESS_TOKEN_TYPE_UNSUPPORTED)
