@@ -48,38 +48,20 @@ STEALTH_ENABLED = os.getenv("FLOW_STEALTH", "1") != "0" and _STEALTH_AVAILABLE
 STEALTH_DEBUG   = os.getenv("FLOW_STEALTH_DEBUG", "0") == "1"
 PROFILE_DIR     = os.getenv("FLOW_PROFILE_DIR", os.path.join("data", "profiles"))
 
-# --- AI VISION CACHE ---
-AI_SELECTOR_CACHE = {
-    "dots_menu": None,
-    "download_btn": None,
-    "resolution_btn": None
-}
-
-def save_ai_cache():
-    with open("ai_selectors_cache.json", "w") as f:
-        json.dump(AI_SELECTOR_CACHE, f, indent=2)
-
-def load_ai_cache():
-    global AI_SELECTOR_CACHE
-    if os.path.exists("ai_selectors_cache.json"):
-        with open("ai_selectors_cache.json", "r") as f:
-            AI_SELECTOR_CACHE = json.load(f)
-
-# Load cache at startup
-load_ai_cache()
-
-async def ask_ai_for_coordinates(screenshot_bytes: bytes, prompt_instruction: str) -> tuple[int, int, str]:
-    """Uses Gemini 1.5 Flash to find exact X, Y coordinates AND the CSS selector."""
-    api_key = os.getenv("GEMINI_API_KEY", "AQ.Ab8RN6LVvuCf2wbRe7GDXiUBgW9cxlU3EW44ZQYUmlWbrnICYg")
+async def ask_ai_for_coordinates(screenshot_bytes: bytes, prompt_instruction: str) -> tuple[int, int]:
+    """Uses Gemini Flash to find exact X, Y pixel coordinates of a UI element."""
+    api_key = os.getenv("GEMINI_API_KEY")
+    if not api_key:
+        raise Exception("GEMINI_API_KEY env var is not set")
     client = genai.Client(api_key=api_key)
     
     prompt = (
         f"{prompt_instruction}\n"
-        "Return the X and Y coordinates and a valid CSS selector (class or aria-label) for this element.\n"
-        "Format EXACTLY like this: {\"x\": 100, \"y\": 200, \"selector\": \".my-class-name\"}\n"
+        "Return the X and Y pixel coordinates of the element center.\n"
+        "Format EXACTLY like this: {\"x\": 100, \"y\": 200}\n"
         "Do not write any other text."
     )
-    
+
     try:
         response = client.models.generate_content(
             model='gemini-3.5-flash-lite',
@@ -88,13 +70,13 @@ async def ask_ai_for_coordinates(screenshot_bytes: bytes, prompt_instruction: st
                 prompt
             ]
         )
-        
+
         text = response.text.strip().strip('`').strip()
         if text.startswith("json"):
             text = text[4:].strip()
-            
+
         data = json.loads(text)
-        return int(data["x"]), int(data["y"]), data["selector"]
+        return int(data["x"]), int(data["y"])
     except Exception as e:
         raise Exception(f"AI failed to parse coordinates: {e}")
 
@@ -776,75 +758,40 @@ class PlaywrightFlowDriver(Driver):
                     # --- AI VISION SEQUENCE ---
                     print("[stealth] Starting AI Vision sequence for downloading...")
                     
-                    # 1. Find the 3-dots menu
-                    if AI_SELECTOR_CACHE.get("dots_menu"):
-                        print(f"[stealth] Using cached selector for 3-dots: {AI_SELECTOR_CACHE['dots_menu']}")
-                        try:
-                            await page.locator(AI_SELECTOR_CACHE["dots_menu"]).last.click(force=True, timeout=3000)
-                        except Exception:
-                            print("[stealth] Cached selector failed. Asking AI again...")
-                            AI_SELECTOR_CACHE["dots_menu"] = None
-                            
-                    if not AI_SELECTOR_CACHE.get("dots_menu"):
-                        print("[stealth] Asking AI for the generated image's 3-dots coordinates...")
-                        screenshot = await page.screenshot()
-                        x, y, selector = await ask_ai_for_coordinates(
-                            screenshot, 
-                            "Find the 3-dots (More options) menu button on the TOP-LEFT generated image card. Do NOT click the reference image on the right."
-                        )
-                        print(f"  -> AI clicked 3-dots at: X={x}, Y={y} | Selector: {selector}")
-                        AI_SELECTOR_CACHE["dots_menu"] = selector
-                        save_ai_cache()
-                        await page.mouse.click(x, y)
-                        
+                    # 1. Find and click the 3-dots menu
+                    print("[stealth] Asking AI for the 3-dots menu coordinates...")
+                    screenshot = await page.screenshot()
+                    x, y = await ask_ai_for_coordinates(
+                        screenshot,
+                        "Find the 3-dots (More options) menu button on the generated image card. It is a small vertical '...' or 'more_vert' icon on the image thumbnail. Return pixel coordinates."
+                    )
+                    print(f"  -> AI found 3-dots at: X={x}, Y={y}")
+                    await page.mouse.click(x, y)
                     await page.wait_for_timeout(2000)
 
-                    # 2. Find the "Download" button in the menu
-                    if AI_SELECTOR_CACHE.get("download_btn"):
-                        print(f"[stealth] Using cached selector for Download: {AI_SELECTOR_CACHE['download_btn']}")
-                        try:
-                            await page.locator(AI_SELECTOR_CACHE["download_btn"]).first.click(force=True, timeout=3000)
-                        except Exception:
-                            print("[stealth] Cached selector failed. Asking AI again...")
-                            AI_SELECTOR_CACHE["download_btn"] = None
-                            
-                    if not AI_SELECTOR_CACHE.get("download_btn"):
-                        print("[stealth] Asking AI for 'Download' menu coordinates...")
-                        screenshot = await page.screenshot()
-                        x, y, selector = await ask_ai_for_coordinates(
-                            screenshot, 
-                            "Find the 'Download' button in the open dropdown menu."
-                        )
-                        print(f"  -> AI clicked Download at: X={x}, Y={y} | Selector: {selector}")
-                        AI_SELECTOR_CACHE["download_btn"] = selector
-                        save_ai_cache()
-                        await page.mouse.click(x, y)
-                        
+                    # 2. Find and click "Download" in the dropdown menu
+                    print("[stealth] Asking AI for 'Download' menu coordinates...")
+                    screenshot = await page.screenshot()
+                    x, y = await ask_ai_for_coordinates(
+                        screenshot,
+                        "Find the 'Download' option in the open dropdown/context menu. Return pixel coordinates."
+                    )
+                    print(f"  -> AI found Download at: X={x}, Y={y}")
+                    await page.mouse.click(x, y)
                     await page.wait_for_timeout(2000)
 
-                    # 3. Find the "1K" or "2K" button
-                    if AI_SELECTOR_CACHE.get("resolution_btn"):
-                        print(f"[stealth] Using cached selector for Resolution: {AI_SELECTOR_CACHE['resolution_btn']}")
-                        target_option = page.locator(AI_SELECTOR_CACHE["resolution_btn"]).first
-                    else:
-                        print("[stealth] Asking AI for '1K' or '2K' coordinates...")
-                        screenshot = await page.screenshot()
-                        x, y, selector = await ask_ai_for_coordinates(
-                            screenshot, 
-                            "Find the '1K' or '2K' resolution button in the submenu."
-                        )
-                        print(f"  -> AI clicked Resolution at: X={x}, Y={y} | Selector: {selector}")
-                        AI_SELECTOR_CACHE["resolution_btn"] = selector
-                        save_ai_cache()
-                        target_option = None # We will use coordinates directly
-                        
-                    # --- STEP 4: Catch the download ---
-                    print(f"[stealth] Clicking AI coordinates and waiting for file...")
+                    # 3. Find and click "1K" or "2K" resolution, catching the download
+                    print("[stealth] Asking AI for '1K' or '2K' resolution coordinates...")
+                    screenshot = await page.screenshot()
+                    x, y = await ask_ai_for_coordinates(
+                        screenshot,
+                        "Find the '1K' or '2K' resolution download button in the submenu. Return pixel coordinates."
+                    )
+                    print(f"  -> AI found Resolution at: X={x}, Y={y}")
+
+                    print("[stealth] Clicking resolution and waiting for download...")
                     async with page.expect_download(timeout=30000) as download_info:
-                        if target_option:
-                            await target_option.click(force=True)
-                        else:
-                            await page.mouse.click(x, y)
+                        await page.mouse.click(x, y)
 
                     download = await download_info.value
                     print(f"✅ Download caught by Playwright: {download.suggested_filename}")
