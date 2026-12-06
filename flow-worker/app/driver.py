@@ -835,12 +835,13 @@ class PlaywrightFlowDriver(Driver):
                     vw, vh = vp["w"], vp["h"]
                     print(f"[stealth] Viewport size: {vw}x{vh}")
 
-                    # ── STEP 1: Click generated image to open overlay ──
-                    print("[stealth] Step 1: Opening image overlay...")
-                    # Try clicking the largest <img> with http src (skip tiny icons)
-                    clicked = False
+                    # ── STEP 1: Click 3-dots menu on the image card ──
+                    # DON'T click the image itself (that opens an overlay view).
+                    # The 3-dots ⋮ is on the image card directly (top-right, next to ♡ and ↩).
+                    print("[stealth] Step 1: Hovering image card to reveal 3-dots...")
+                    # Hover over the generated image first to reveal the icon buttons
                     try:
-                        clicked = await page.evaluate('''() => {
+                        await page.evaluate('''() => {
                             let best = null, bestArea = 0;
                             for (const img of document.querySelectorAll('img')) {
                                 const src = img.getAttribute('src') || '';
@@ -851,37 +852,32 @@ class PlaywrightFlowDriver(Driver):
                                     best = img; bestArea = area;
                                 }
                             }
-                            if (best) { best.click(); return true; }
-                            return false;
+                            if (best) {
+                                best.dispatchEvent(new MouseEvent('mouseover', {bubbles: true}));
+                                best.dispatchEvent(new MouseEvent('mouseenter', {bubbles: true}));
+                            }
                         }''')
-                        if clicked:
-                            print("[stealth] ✅ Step 1: clicked largest image via JS")
+                        print("[stealth] Hovered over image card via JS")
                     except Exception:
-                        clicked = False
-                    if not clicked:
-                        await _click_element(page, [],
-                            "Find the generated image in the center/left of the page. It is the large AI-generated image (NOT the small reference image on the right). Click the CENTER of this generated image.",
-                            "generated image", vw, vh)
-                    await page.wait_for_timeout(2000)
-                    await snap(page, "debug_step_overlay_opened")
+                        pass
+                    await page.wait_for_timeout(1000)
+                    await snap(page, "debug_step_hover_image")
 
-                    # ── STEP 2: Click 3-dots menu ──
-                    print("[stealth] Step 2: Opening 3-dots menu...")
+                    print("[stealth] Step 1: Clicking 3-dots menu on image card...")
                     three_dots_selectors = [
                         'button[aria-label*="ore"]',          # "More", "More options"
                         'button[aria-label*="ptions"]',       # "Options"
                         '[data-icon="more_vert"]',
                         'button:has(> [data-icon="more_vert"])',
-                        'button:has(> svg) >> nth=-1',        # last icon button (often 3-dots)
                     ]
                     await _click_element(page, three_dots_selectors,
-                        "Find the 3-dots (⋮) or 'more_vert' menu icon button. It should be on or near the image overlay toolbar (top right area, near share/delete icons). Do NOT click the browser's 3-dots.",
+                        "Find the 3-dots (⋮) menu icon on the generated image card. It is a small icon at the top-right corner of the image, next to a heart (♡) icon and a reply (↩) icon. Do NOT click the image itself. Do NOT click the browser's 3-dots in the top-right of the page.",
                         "3-dots menu", vw, vh)
                     await page.wait_for_timeout(1500)
                     await snap(page, "debug_step_3dots_clicked")
 
-                    # ── STEP 3: Click "Download" in dropdown ──
-                    print("[stealth] Step 3: Clicking Download menu item...")
+                    # ── STEP 2: Click "Download" in dropdown ──
+                    print("[stealth] Step 2: Clicking Download menu item...")
                     download_selectors = [
                         'text="Download"',
                         '[role="menuitem"]:has-text("Download")',
@@ -894,8 +890,8 @@ class PlaywrightFlowDriver(Driver):
                     await page.wait_for_timeout(1500)
                     await snap(page, "debug_step_download_clicked")
 
-                    # ── STEP 4: Click "1K" or "2K" resolution and catch download ──
-                    print("[stealth] Step 4: Selecting resolution and downloading...")
+                    # ── STEP 3: Click "1K" or "2K" resolution and catch download ──
+                    print("[stealth] Step 3: Selecting resolution and downloading...")
                     resolution_selectors = [
                         'text="2K"',
                         'text="1K"',
@@ -934,13 +930,30 @@ class PlaywrightFlowDriver(Driver):
                     await snap(page, "debug_3dots_failed")
 
                     # ── FALLBACK: Try toolbar "Download media" button ──
-                    print("[stealth] Trying fallback: toolbar Download media button...")
+                    print("[stealth] Trying fallback: open overlay then use Download media button...")
                     try:
+                        # Click the generated image to open the overlay view
+                        await page.evaluate('''() => {
+                            let best = null, bestArea = 0;
+                            for (const img of document.querySelectorAll('img')) {
+                                const src = img.getAttribute('src') || '';
+                                if (!src.startsWith('http')) continue;
+                                const r = img.getBoundingClientRect();
+                                const area = r.width * r.height;
+                                if (area > bestArea && r.width > 100 && r.height > 100) {
+                                    best = img; bestArea = area;
+                                }
+                            }
+                            if (best) best.click();
+                        }''')
+                        await page.wait_for_timeout(2500)
+                        await snap(page, "debug_fallback_overlay")
+
+                        # Try selectors for download button in overlay toolbar
                         fallback_selectors = [
                             'button[aria-label*="ownload"]',
                             'a[aria-label*="ownload"]',
                             '[data-icon="download"]',
-                            'button[aria-label*="ownload media"]',
                         ]
                         for sel in fallback_selectors:
                             try:
@@ -949,18 +962,18 @@ class PlaywrightFlowDriver(Driver):
                                     async with page.expect_download(timeout=30000) as download_info:
                                         await el.click()
                                     download = await download_info.value
-                                    print(f"✅ Fallback download caught via '{sel}': {download.suggested_filename}")
+                                    print(f"✅ Fallback download via overlay '{sel}': {download.suggested_filename}")
                                     return await _extract_download(download)
                             except Exception:
                                 continue
 
-                        # Last resort: AI vision for download button
-                        vp = await page.evaluate("() => ({ w: window.innerWidth, h: window.innerHeight })")
-                        vw, vh = vp["w"], vp["h"]
+                        # AI vision for overlay download button
+                        vp2 = await page.evaluate("() => ({ w: window.innerWidth, h: window.innerHeight })")
+                        vw2, vh2 = vp2["w"], vp2["h"]
                         screenshot = await page.screenshot()
                         x, y = await ask_ai_for_coordinates(screenshot,
-                            "Find the download button (⬇️ arrow icon) in the top toolbar of the image overlay view. It may say 'Download media' on hover. It's near the share and delete icons.",
-                            viewport_w=vw, viewport_h=vh)
+                            "Find the download button (downward arrow icon) in the top-right toolbar of this image overlay. It is near share, delete, and crop icons. Do NOT click the image itself.",
+                            viewport_w=vw2, viewport_h=vh2)
                         print(f"  -> AI found download button at: X={x}, Y={y}")
                         async with page.expect_download(timeout=30000) as download_info:
                             await page.mouse.click(x, y)
