@@ -48,16 +48,20 @@ STEALTH_ENABLED = os.getenv("FLOW_STEALTH", "1") != "0" and _STEALTH_AVAILABLE
 STEALTH_DEBUG   = os.getenv("FLOW_STEALTH_DEBUG", "0") == "1"
 PROFILE_DIR     = os.getenv("FLOW_PROFILE_DIR", os.path.join("data", "profiles"))
 
-async def ask_ai_for_coordinates(screenshot_bytes: bytes, prompt_instruction: str) -> tuple[int, int]:
-    """Uses Gemini Flash to find exact X, Y pixel coordinates of a UI element."""
+async def ask_ai_for_coordinates(screenshot_bytes: bytes, prompt_instruction: str, viewport_w: int = 0, viewport_h: int = 0) -> tuple[int, int]:
+    """Uses Gemini Flash to find UI element coordinates.
+
+    Gemini vision returns coordinates in a 0-1000 normalized grid.
+    We scale them to actual viewport pixels before returning.
+    """
     api_key = os.getenv("GEMINI_API_KEY")
     if not api_key:
         raise Exception("GEMINI_API_KEY env var is not set")
     client = genai.Client(api_key=api_key)
-    
+
     prompt = (
         f"{prompt_instruction}\n"
-        "Return the X and Y pixel coordinates of the element center.\n"
+        "Return the X and Y coordinates of the element center.\n"
         "Format EXACTLY like this: {\"x\": 100, \"y\": 200}\n"
         "Do not write any other text."
     )
@@ -76,7 +80,16 @@ async def ask_ai_for_coordinates(screenshot_bytes: bytes, prompt_instruction: st
             text = text[4:].strip()
 
         data = json.loads(text)
-        return int(data["x"]), int(data["y"])
+        raw_x, raw_y = int(data["x"]), int(data["y"])
+
+        # Scale from Gemini's 0-1000 normalized grid to actual viewport pixels
+        if viewport_w > 0 and viewport_h > 0:
+            scaled_x = int(raw_x * viewport_w / 1000)
+            scaled_y = int(raw_y * viewport_h / 1000)
+            print(f"  -> Raw AI coords: ({raw_x}, {raw_y}) → Scaled to viewport ({viewport_w}x{viewport_h}): ({scaled_x}, {scaled_y})")
+            return scaled_x, scaled_y
+
+        return raw_x, raw_y
     except Exception as e:
         raise Exception(f"AI failed to parse coordinates: {e}")
 
@@ -400,7 +413,7 @@ async def _kill_all_popups(page) -> None:
     for _ in range(6):
         closed_something = False
         
-        close_texts = ["Get started", "No thanks", "Maybe later", "Next", "Accept", "Agree", "Continue", "OK", "Got it", "Done", "Close"]
+        close_texts = ["No, thanks", "No thanks", "Get started", "Maybe later", "Next", "Accept", "Agree", "Continue", "OK", "Got it", "Done", "Close", "Dismiss"]
         
         for text in close_texts:
             try:
@@ -753,39 +766,63 @@ class PlaywrightFlowDriver(Driver):
                         f"See debug_generation_timeout.png")
                 print("[stealth] Generation finished. Opening overlay...")
 
+                # Clear any popups that appeared during generation (e.g. "Claim Flow credits")
+                await _kill_all_popups(page)
+
                 print("[stealth] Starting robust 3-dots menu download sequence...")
                 try:
                     # --- AI VISION SEQUENCE ---
                     print("[stealth] Starting AI Vision sequence for downloading...")
-                    
-                    # 1. Find and click the 3-dots menu
+
+                    # Get viewport size for coordinate scaling (Gemini returns 0-1000 normalized coords)
+                    vp = await page.evaluate("() => ({ w: window.innerWidth, h: window.innerHeight })")
+                    vw, vh = vp["w"], vp["h"]
+                    print(f"[stealth] Viewport size: {vw}x{vh}")
+
+                    # 1. Click the generated image to open its overlay/detail view
+                    # The image is the main content area, usually centered in the page
+                    print("[stealth] Clicking generated image to open overlay...")
+                    screenshot = await page.screenshot()
+                    x, y = await ask_ai_for_coordinates(
+                        screenshot,
+                        "Find the generated image in the center/left of the page. It is the large AI-generated image (NOT the small reference image on the right). Click the CENTER of this generated image.",
+                        viewport_w=vw, viewport_h=vh
+                    )
+                    print(f"  -> AI found image at: X={x}, Y={y}")
+                    await page.mouse.click(x, y)
+                    await page.wait_for_timeout(2000)
+
+                    # 2. Now find the 3-dots menu on the opened image overlay
                     print("[stealth] Asking AI for the 3-dots menu coordinates...")
                     screenshot = await page.screenshot()
                     x, y = await ask_ai_for_coordinates(
                         screenshot,
-                        "Find the 3-dots (More options) menu button on the generated image card. It is a small vertical '...' or 'more_vert' icon on the image thumbnail. Return pixel coordinates."
+                        "Find the 3-dots (⋮) or 'more_vert' menu icon button. It should be on or near the image that is currently displayed. Do NOT click the 3-dots in the top header/navigation bar. Look for the one associated with the image content.",
+                        viewport_w=vw, viewport_h=vh
                     )
                     print(f"  -> AI found 3-dots at: X={x}, Y={y}")
                     await page.mouse.click(x, y)
                     await page.wait_for_timeout(2000)
 
-                    # 2. Find and click "Download" in the dropdown menu
+                    # 3. Find and click "Download" in the dropdown menu
                     print("[stealth] Asking AI for 'Download' menu coordinates...")
                     screenshot = await page.screenshot()
                     x, y = await ask_ai_for_coordinates(
                         screenshot,
-                        "Find the 'Download' option in the open dropdown/context menu. Return pixel coordinates."
+                        "Find the 'Download' text option in the open dropdown/context menu. NOT 'Download project' — just 'Download'. It should be in the menu that just appeared.",
+                        viewport_w=vw, viewport_h=vh
                     )
                     print(f"  -> AI found Download at: X={x}, Y={y}")
                     await page.mouse.click(x, y)
                     await page.wait_for_timeout(2000)
 
-                    # 3. Find and click "1K" or "2K" resolution, catching the download
+                    # 4. Find and click "1K" or "2K" resolution, catching the download
                     print("[stealth] Asking AI for '1K' or '2K' resolution coordinates...")
                     screenshot = await page.screenshot()
                     x, y = await ask_ai_for_coordinates(
                         screenshot,
-                        "Find the '1K' or '2K' resolution download button in the submenu. Return pixel coordinates."
+                        "Find the '1K' or '2K' resolution download button in the submenu that just appeared.",
+                        viewport_w=vw, viewport_h=vh
                     )
                     print(f"  -> AI found Resolution at: X={x}, Y={y}")
 
