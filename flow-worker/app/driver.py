@@ -725,14 +725,24 @@ class PlaywrightFlowDriver(Driver):
                         f"was {typed_len} before submit). enter/ctrl+enter/button all failed. "
                         f"See debug_submit_failed.png")
 
-                print("[stealth] Waiting for generation to finish (%% + image signals)...")
+                # Count http images BEFORE generation to avoid false positives from reference images
+                img_count_before = await page.evaluate('''() => {
+                    let c = 0;
+                    for (const img of document.querySelectorAll('img')) {
+                        const src = img.getAttribute('src') || '';
+                        if (src.startsWith('http') && img.naturalWidth > 0) c++;
+                    }
+                    return c;
+                }''')
+                print(f"[stealth] Waiting for generation to finish (images before: {img_count_before})...")
                 image_ready = False
+                saw_progress = False
                 deadline_s = max(30, GENERATION_TIMEOUT_MS // 1000)
                 elapsed = 0
                 while elapsed < deadline_s:
                     await page.wait_for_timeout(2000)
                     elapsed += 2
-                    state = await page.evaluate('''() => {
+                    state = await page.evaluate('''(before) => {
                         let pct = null;
                         for (const el of document.querySelectorAll('*')) {
                             const t = (el.textContent || '').trim();
@@ -744,16 +754,19 @@ class PlaywrightFlowDriver(Driver):
                                 }
                             }
                         }
-                        let doneImg = false;
+                        let imgCount = 0;
                         for (const img of document.querySelectorAll('img')) {
                             const src = img.getAttribute('src') || '';
-                            if (src.startsWith('http') && img.naturalWidth > 0) { doneImg = true; break; }
+                            if (src.startsWith('http') && img.naturalWidth > 0) imgCount++;
                         }
-                        return { pct, doneImg };
-                    }''')
+                        return { pct, imgCount, newImg: imgCount > before };
+                    }''', img_count_before)
+                    if state['pct']:
+                        saw_progress = True
                     if elapsed % 10 == 0 or state['pct'] is None:
-                        print(f"[stealth]   +{elapsed}s: pct={state['pct']!r} doneImg={state['doneImg']}", flush=True)
-                    if state['pct'] is None and state['doneImg']:
+                        print(f"[stealth]   +{elapsed}s: pct={state['pct']!r} imgs={state['imgCount']} newImg={state['newImg']}", flush=True)
+                    # Done = no progress bar visible AND a NEW image appeared (more than before)
+                    if state['pct'] is None and state['newImg'] and (saw_progress or elapsed >= 6):
                         image_ready = True
                         break
                 if not image_ready:
