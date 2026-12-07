@@ -801,13 +801,29 @@ class PlaywrightFlowDriver(Driver):
                                 return (data[:8] == b"\x89PNG\r\n\x1a\n" or data[:3] == b"\xff\xd8\xff"
                                         or (data[:4] == b"RIFF" and data[8:12] == b"WEBP") or data[:6] in (b"GIF87a", b"GIF89a"))
 
-                            ordered = sorted(names, key=lambda f: 0 if f.lower().endswith(('.png', '.jpg', '.jpeg', '.webp')) else 1)
-                            for name in ordered:
+                            # Flow's download can zip MORE than the generated image — it also
+                            # includes the uploaded reference(s), named like "ref0.png_<hash>.jpg".
+                            # Picking the first image grabbed the reference. So: keep only real
+                            # images, drop reference files, and choose the LARGEST remaining (the
+                            # generated 2K asset is the biggest). Fall back to the largest overall.
+                            def _is_ref(name: str) -> bool:
+                                # Reference uploads are named like "ref0.png_<hash>.jpg" / "ref.png".
+                                base = name.rsplit("/", 1)[-1].lower()
+                                return bool(re.match(r'ref\d*[._]', base) or base.startswith("reference"))
+                            image_entries = []  # (name, data, size)
+                            for name in names:
                                 data = z.read(name)
                                 if _is_image(data):
-                                    print(f"  -> Extracting {name} from zip...")
-                                    return data
-                            raise Retryable(f"ZIP had no image files (contents: {names[:8]}). If these are .mp4 files Flow is in Video mode.")
+                                    image_entries.append((name, data, len(data)))
+                            if not image_entries:
+                                raise Retryable(f"ZIP had no image files (contents: {names[:8]}). If these are .mp4 files Flow is in Video mode.")
+                            non_ref = [e for e in image_entries if not _is_ref(e[0])]
+                            pool = non_ref or image_entries
+                            name, data, size = max(pool, key=lambda e: e[2])
+                            print(f"  -> ZIP images: {[(e[0], e[2]) for e in image_entries]}")
+                            print(f"  -> Extracting generated image '{name}' ({size} bytes) from zip"
+                                  f"{' (no non-reference image found, using largest)' if not non_ref else ''}...")
+                            return data
                     except zipfile.BadZipFile:
                         print("🖼️ File is not a ZIP. Reading directly...")
                         with open(path, "rb") as f:
