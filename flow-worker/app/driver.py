@@ -977,6 +977,36 @@ class PlaywrightFlowDriver(Driver):
                         print("[stealth] FLOW_PREFER_2K=1 — trying the Download→2K menu first "
                               "(direct grab is the fallback)...", flush=True)
 
+                    # Inspect whatever menu/dialog is currently open: is there a "Download"
+                    # item, and is this the dangerous project menu / a "delete this project?" dialog?
+                    async def _open_menu_state():
+                        return await page.evaluate('''() => {
+                            const vis = (el) => {
+                                const r = el.getBoundingClientRect();
+                                const st = window.getComputedStyle(el);
+                                return r.width > 0 && r.height > 0 && st.visibility !== 'hidden' && st.display !== 'none';
+                            };
+                            let hasDownload = false, hasDelete = false, deleteDialog = false;
+                            for (const el of document.querySelectorAll('[role="menuitem"], [role="menu"] *, li, button, span, div, a')) {
+                                if (!vis(el)) continue;
+                                const t = (el.textContent || '').trim().toLowerCase();
+                                if (!t || t.length > 40) continue;
+                                if (/^download( image| media)?$/.test(t)) hasDownload = true;
+                                if (/^delete$/.test(t) || /^delete project$/.test(t)) hasDelete = true;
+                            }
+                            const body = (document.body.innerText || '').toLowerCase();
+                            if (body.includes('delete this project') || body.includes('permanently deleted')) deleteDialog = true;
+                            return { hasDownload, hasDelete, deleteDialog };
+                        }''')
+
+                    # Safety: if any "delete project" confirmation is ever on screen, back out of it.
+                    async def _escape_danger():
+                        st = await _open_menu_state()
+                        if st["deleteDialog"]:
+                            print("[stealth] ⚠️ A delete-project dialog is open — pressing Escape, NOT confirming.")
+                            await page.keyboard.press("Escape")
+                            await page.wait_for_timeout(400)
+
                     # ── PREFERRED: the GENERATED image's own ⋮ → Download → 2K ──
                     # The per-image card menu (Favorite / Reuse prompt / Animate / Download▸ / …)
                     # has a Download submenu with 1K / 2K / 4K. We anchor the ⋮ to the generated
@@ -1095,37 +1125,6 @@ class PlaywrightFlowDriver(Driver):
                         pass
                     await page.wait_for_timeout(1000)
                     await snap(page, "debug_step_hover_image")
-
-                    # Inspect whatever menu/dialog is currently open: is there a "Download"
-                    # item, and is this actually the dangerous project menu (Delete / Rename /
-                    # View trash) or a "delete this project?" confirmation?
-                    async def _open_menu_state():
-                        return await page.evaluate('''() => {
-                            const vis = (el) => {
-                                const r = el.getBoundingClientRect();
-                                const st = window.getComputedStyle(el);
-                                return r.width > 0 && r.height > 0 && st.visibility !== 'hidden' && st.display !== 'none';
-                            };
-                            let hasDownload = false, hasDelete = false, deleteDialog = false;
-                            for (const el of document.querySelectorAll('[role="menuitem"], [role="menu"] *, li, button, span, div, a')) {
-                                if (!vis(el)) continue;
-                                const t = (el.textContent || '').trim().toLowerCase();
-                                if (!t || t.length > 40) continue;
-                                if (/^download( image| media)?$/.test(t)) hasDownload = true;
-                                if (/^delete$/.test(t) || /^delete project$/.test(t)) hasDelete = true;
-                            }
-                            const body = (document.body.innerText || '').toLowerCase();
-                            if (body.includes('delete this project') || body.includes('permanently deleted')) deleteDialog = true;
-                            return { hasDownload, hasDelete, deleteDialog };
-                        }''')
-
-                    # Safety: if any "delete project" confirmation is ever on screen, back out of it.
-                    async def _escape_danger():
-                        st = await _open_menu_state()
-                        if st["deleteDialog"]:
-                            print("[stealth] ⚠️ A delete-project dialog is open — pressing Escape, NOT confirming.")
-                            await page.keyboard.press("Escape")
-                            await page.wait_for_timeout(400)
 
                     # ── STEP 1+2: Open the IMAGE's 3-dots menu, verified, then click Download ──
                     # Flow has several "More" buttons; the page-level one only offers Rename /
