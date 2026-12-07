@@ -96,7 +96,10 @@ export function useAuthGate(): AuthGateContextValue {
         return true;
       },
       isAuthenticated: true,
-      openLogin: () => {},
+      // Outside the provider (e.g. /home) there is no popup, so send them to /login, which opens it on the main app.
+      openLogin: () => {
+        if (typeof window !== "undefined") window.location.href = "/login";
+      },
     };
   }
   return ctx;

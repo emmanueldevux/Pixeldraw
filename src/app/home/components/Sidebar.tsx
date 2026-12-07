@@ -4,7 +4,8 @@ import { useEffect } from "react";
 import Link from "next/link";
 import Image from "next/image";
 import { usePathname } from "next/navigation";
-import { useSession } from "next-auth/react";
+import { useSession, signOut } from "next-auth/react";
+import { useAuthGate } from "@/components/auth/AuthGate";
 import { useBilling } from "@/components/billing/BillingProvider";
 import { formatCredits } from "@/lib/billing/units";
 import { NAV_GROUPS, ICON_ACTIONS } from "../data";
@@ -107,10 +108,12 @@ const isPathActive = (pathname: string, href: string) =>
   pathname === href.split("?")[0] || pathname.startsWith(href.split("?")[0] + "/");
 
 export function Sidebar({ mobileOpen = false, onClose }: { mobileOpen?: boolean; onClose?: () => void } = {}) {
-  const { data: session } = useSession();
+  const { data: session, status } = useSession();
+  const { openLogin } = useAuthGate();
   const billing = useBilling();
   const pathname = usePathname();
-  const email = session?.user?.email || "Loading…";
+  // "Loading…" only while the session is genuinely loading; signed-out visitors get a Log in button instead.
+  const email = session?.user?.email || (status === "loading" ? "Loading…" : "");
 
   // Below lg the sidebar is a drawer opened from the header's menu button; the drawer closes when you navigate.
   useEffect(() => { onClose?.(); }, [pathname]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -240,25 +243,50 @@ export function Sidebar({ mobileOpen = false, onClose }: { mobileOpen?: boolean;
           )}
         </div>
 
-        {/* Account card */}
-        <div className="flex items-center justify-between p-2 rounded-xl border-2 border-gray-200/60 hover:bg-gray-200/50 transition-colors">
-          <div className="flex items-center gap-2.5 min-w-0">
-            <div className="w-9 h-9 rounded-full bg-amber-700 text-white font-medium flex items-center justify-center text-sm shrink-0 overflow-hidden">
-              {session?.user?.image ? (
-                // eslint-disable-next-line @next/next/no-img-element
-                <img src={session.user.image} alt="User" className="w-full h-full object-cover" />
-              ) : (
-                <span>{email.charAt(0).toUpperCase()}</span>
-              )}
+        {/* Account card — Log in button when signed out, profile + sign out when signed in */}
+        {status === "unauthenticated" ? (
+          <button
+            type="button"
+            onClick={() => openLogin()}
+            className="w-full py-3 bg-[#2B2B2B] hover:bg-black text-white text-sm font-semibold rounded-xl text-center transition-colors"
+          >
+            Log in
+          </button>
+        ) : (
+          <div className="flex items-center justify-between gap-2 p-2 rounded-xl border-2 border-gray-200/60 hover:bg-gray-200/50 transition-colors">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <div className="w-9 h-9 rounded-full bg-amber-700 text-white font-medium flex items-center justify-center text-sm shrink-0 overflow-hidden">
+                {session?.user?.image ? (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img src={session.user.image} alt="User" className="w-full h-full object-cover" />
+                ) : (
+                  <span>{(email || "U").charAt(0).toUpperCase()}</span>
+                )}
+              </div>
+              <div className="flex flex-col truncate">
+                <span className="text-sm font-semibold text-gray-900 truncate">
+                  {session?.user?.name || "User"}
+                </span>
+                <span className="text-xs text-gray-500 truncate">{email}</span>
+              </div>
             </div>
-            <div className="flex flex-col truncate">
-              <span className="text-sm font-semibold text-gray-900 truncate">
-                {session?.user?.name || "User"}
-              </span>
-              <span className="text-xs text-gray-500 truncate">{email}</span>
-            </div>
+            {status === "authenticated" && (
+              <button
+                type="button"
+                title="Sign out"
+                aria-label="Sign out"
+                onClick={() => signOut({ callbackUrl: "/chat" })}
+                className="p-1.5 rounded-lg text-gray-400 hover:text-red-500 hover:bg-gray-100 transition-colors shrink-0"
+              >
+                <svg className="w-[18px] h-[18px]" fill="none" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.8} viewBox="0 0 24 24">
+                  <path d="M9 21H5a2 2 0 01-2-2V5a2 2 0 012-2h4" />
+                  <path d="M16 17l5-5-5-5" />
+                  <path d="M21 12H9" />
+                </svg>
+              </button>
+            )}
           </div>
-        </div>
+        )}
       </div>
     </aside>
     </>
