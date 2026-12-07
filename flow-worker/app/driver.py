@@ -1,4 +1,5 @@
 import asyncio
+import base64
 import io
 import json
 import math
@@ -725,15 +726,17 @@ class PlaywrightFlowDriver(Driver):
                         f"was {typed_len} before submit). enter/ctrl+enter/button all failed. "
                         f"See debug_submit_failed.png")
 
-                # Count http images BEFORE generation to avoid false positives from reference images
-                img_count_before = await page.evaluate('''() => {
-                    let c = 0;
+                # Record http image srcs BEFORE generation, to avoid false positives from
+                # reference images AND to identify the NEW image afterwards by diffing srcs.
+                before_srcs = await page.evaluate('''() => {
+                    const srcs = [];
                     for (const img of document.querySelectorAll('img')) {
                         const src = img.getAttribute('src') || '';
-                        if (src.startsWith('http') && img.naturalWidth > 0) c++;
+                        if (src.startsWith('http') && img.naturalWidth > 0) srcs.push(src);
                     }
-                    return c;
+                    return srcs;
                 }''')
+                img_count_before = len(before_srcs)
                 print(f"[stealth] Waiting for generation to finish (images before: {img_count_before})...")
                 image_ready = False
                 saw_progress = False
@@ -835,6 +838,67 @@ class PlaywrightFlowDriver(Driver):
                     vw, vh = vp["w"], vp["h"]
                     print(f"[stealth] Viewport size: {vw}x{vh}")
 
+                    # ── STEP 0: Grab the generated image straight from its src ──
+                    # Preferred path: read the NEW image's URL off the page and fetch its bytes
+                    # using the browser's own session. No menus, no Download button — which means
+                    # it cannot wander into Flow's project-level menu (Rename / View trash /
+                    # Delete) the way the click flow has. Any failure here falls through to the
+                    # existing click-based download below, so behaviour is never worse than before.
+                    try:
+                        new_src = await page.evaluate('''(beforeSrcs) => {
+                            const before = new Set(beforeSrcs);
+                            let best = null, bestArea = 0;
+                            for (const img of document.querySelectorAll('img')) {
+                                const src = img.getAttribute('src') || '';
+                                if (!src.startsWith('http') || before.has(src)) continue;
+                                if (img.naturalWidth <= 0) continue;
+                                const r = img.getBoundingClientRect();
+                                const area = (r.width || img.naturalWidth) * (r.height || img.naturalHeight);
+                                if (area > bestArea) { best = src; bestArea = area; }
+                            }
+                            return best;
+                        }''', before_srcs)
+                        if new_src:
+                            # Many Flow images are served by googleusercontent with a size suffix
+                            # (=s512 / =w1024); request the original instead. Non-matching URLs are
+                            # left untouched. We try the upgraded URL first, then the raw one.
+                            candidates = []
+                            if "googleusercontent" in new_src or "ggpht" in new_src:
+                                candidates.append(re.sub(r'=[sw]\d+(-[a-z0-9]+)*$', '=s0', new_src))
+                            candidates.append(new_src)
+                            for cand in candidates:
+                                try:
+                                    b64 = await page.evaluate('''async (u) => {
+                                        try {
+                                            const resp = await fetch(u, { credentials: 'include' });
+                                            if (!resp.ok) return null;
+                                            const buf = await resp.arrayBuffer();
+                                            const bytes = new Uint8Array(buf);
+                                            let binary = '';
+                                            const chunk = 0x8000;
+                                            for (let i = 0; i < bytes.length; i += chunk) {
+                                                binary += String.fromCharCode.apply(null, bytes.subarray(i, i + chunk));
+                                            }
+                                            return btoa(binary);
+                                        } catch (e) { return null; }
+                                    }''', cand)
+                                    if not b64:
+                                        continue
+                                    data = base64.b64decode(b64)
+                                    is_img = (data[:8] == b"\x89PNG\r\n\x1a\n" or data[:3] == b"\xff\xd8\xff"
+                                              or (data[:4] == b"RIFF" and data[8:12] == b"WEBP")
+                                              or data[:6] in (b"GIF87a", b"GIF89a"))
+                                    if is_img and len(data) > 1024:
+                                        print(f"[stealth] ✅ STEP 0: grabbed image directly from src "
+                                              f"({len(data)} bytes) {cand[:90]}", flush=True)
+                                        return data
+                                except Exception as _ce:
+                                    print(f"[stealth] STEP 0 fetch failed for a candidate: {_ce}")
+                                    continue
+                        print("[stealth] STEP 0: direct src grab unavailable, using download UI...", flush=True)
+                    except Exception as e0:
+                        print(f"[stealth] STEP 0 failed ({e0}); using download UI...", flush=True)
+
                     # ── STEP 1: Click 3-dots menu on the image card ──
                     # DON'T click the image itself (that opens an overlay view).
                     # The 3-dots ⋮ is on the image card directly (top-right, next to ♡ and ↩).
@@ -863,20 +927,75 @@ class PlaywrightFlowDriver(Driver):
                     await page.wait_for_timeout(1000)
                     await snap(page, "debug_step_hover_image")
 
-                    print("[stealth] Step 1: Clicking 3-dots menu on image card...")
-                    three_dots_selectors = [
-                        'button[aria-label*="ore"]',          # "More", "More options"
-                        'button[aria-label*="ptions"]',       # "Options"
-                        '[data-icon="more_vert"]',
-                        'button:has(> [data-icon="more_vert"])',
-                    ]
-                    await _click_element(page, three_dots_selectors,
-                        "Find the 3-dots (⋮) menu icon on the generated image card. It is a small icon at the top-right corner of the image, next to a heart (♡) icon and a reply (↩) icon. Do NOT click the image itself. Do NOT click the browser's 3-dots in the top-right of the page.",
-                        "3-dots menu", vw, vh)
-                    await page.wait_for_timeout(1500)
-                    await snap(page, "debug_step_3dots_clicked")
+                    # Inspect whatever menu/dialog is currently open: is there a "Download"
+                    # item, and is this actually the dangerous project menu (Delete / Rename /
+                    # View trash) or a "delete this project?" confirmation?
+                    async def _open_menu_state():
+                        return await page.evaluate('''() => {
+                            const vis = (el) => {
+                                const r = el.getBoundingClientRect();
+                                const st = window.getComputedStyle(el);
+                                return r.width > 0 && r.height > 0 && st.visibility !== 'hidden' && st.display !== 'none';
+                            };
+                            let hasDownload = false, hasDelete = false, deleteDialog = false;
+                            for (const el of document.querySelectorAll('[role="menuitem"], [role="menu"] *, li, button, span, div, a')) {
+                                if (!vis(el)) continue;
+                                const t = (el.textContent || '').trim().toLowerCase();
+                                if (!t || t.length > 40) continue;
+                                if (/^download( image| media)?$/.test(t)) hasDownload = true;
+                                if (/^delete$/.test(t) || /^delete project$/.test(t)) hasDelete = true;
+                            }
+                            const body = (document.body.innerText || '').toLowerCase();
+                            if (body.includes('delete this project') || body.includes('permanently deleted')) deleteDialog = true;
+                            return { hasDownload, hasDelete, deleteDialog };
+                        }''')
 
-                    # ── STEP 2: Click "Download" in dropdown ──
+                    # Safety: if any "delete project" confirmation is ever on screen, back out of it.
+                    async def _escape_danger():
+                        st = await _open_menu_state()
+                        if st["deleteDialog"]:
+                            print("[stealth] ⚠️ A delete-project dialog is open — pressing Escape, NOT confirming.")
+                            await page.keyboard.press("Escape")
+                            await page.wait_for_timeout(400)
+
+                    # ── STEP 1+2: Open the IMAGE's 3-dots menu, verified, then click Download ──
+                    # Flow has several "More" buttons; the page-level one only offers Rename /
+                    # View trash / Delete. Earlier runs clicked that by mistake and the vision
+                    # fallback landed on Delete, opening "Delete this project?". So we try each
+                    # 3-dots control and only proceed once we SEE a Download item in the menu.
+                    print("[stealth] Step 1+2: Finding a 3-dots menu that actually has Download...")
+                    dots = page.locator(
+                        'button[aria-label*="ore"], button[aria-label*="ptions"], '
+                        '[data-icon="more_vert"], button:has(> [data-icon="more_vert"])'
+                    )
+                    dot_count = await dots.count()
+                    print(f"[stealth] Found {dot_count} candidate 3-dots control(s)")
+                    menu_ready = False
+                    for i in range(min(dot_count, 8)):
+                        try:
+                            await page.keyboard.press("Escape")  # close any menu from the previous try
+                            await page.wait_for_timeout(250)
+                            await dots.nth(i).click(timeout=2000)
+                            await page.wait_for_timeout(700)
+                            st = await _open_menu_state()
+                            if st["deleteDialog"]:
+                                await _escape_danger()
+                                continue
+                            if st["hasDownload"]:
+                                print(f"[stealth] ✅ 3-dots #{i}: menu has Download")
+                                menu_ready = True
+                                break
+                            print(f"[stealth] 3-dots #{i}: wrong menu "
+                                  f"(download={st['hasDownload']}, delete={st['hasDelete']}), trying next")
+                            await page.keyboard.press("Escape")
+                        except Exception as _de:
+                            print(f"[stealth] 3-dots #{i} click failed: {_de}")
+                            continue
+                    await snap(page, "debug_step_3dots_clicked")
+                    if not menu_ready:
+                        raise Retryable("No 3-dots menu exposed a Download item (wrong menus only)")
+
+                    # Download item is confirmed present — safe to click it.
                     print("[stealth] Step 2: Clicking Download menu item...")
                     download_selectors = [
                         'text="Download"',
@@ -888,6 +1007,7 @@ class PlaywrightFlowDriver(Driver):
                         "Find the 'Download' text option in the open dropdown/context menu. NOT 'Download project' — just 'Download'. It should be in the menu that just appeared.",
                         "Download menu item", vw, vh)
                     await page.wait_for_timeout(1500)
+                    await _escape_danger()
                     await snap(page, "debug_step_download_clicked")
 
                     # ── STEP 3: Click "1K" or "2K" resolution and catch download ──
