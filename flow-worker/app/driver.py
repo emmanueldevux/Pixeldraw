@@ -1071,14 +1071,19 @@ class PlaywrightFlowDriver(Driver):
                         if not st["hasDownload"]:
                             raise Exception("anchored menu has no Download item")
                         # Open the Download submenu (hover) then click 2K, else 1K.
-                        dl = page.locator('[role="menuitem"]:has-text("Download"), li:has-text("Download"), text="Download"').first
-                        await dl.hover()
+                        # NOTE: don't mix a Playwright text= engine into a CSS selector group —
+                        # Playwright rejects it. Use get_by_text / a standalone text= locator.
+                        dl = page.get_by_text("Download", exact=True).first
+                        try:
+                            await dl.hover(timeout=3000)
+                        except Exception:
+                            await dl.click(timeout=3000)  # some builds expand the submenu on click
                         await page.wait_for_timeout(900)
                         await snap(page, "debug_anchor_resolution")
                         got = None
                         for res in ["2K", "1K"]:
                             try:
-                                opt = page.locator(f'text="{res}"').first
+                                opt = page.get_by_text(res, exact=True).first
                                 if await opt.count() > 0 and await opt.is_visible(timeout=1500):
                                     async with page.expect_download(timeout=30000) as di:
                                         await opt.click()
