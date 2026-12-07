@@ -81,10 +81,12 @@ const SYSTEM = `You are an elite art director and visual psychologist. You get O
 Silently analyse the reference's psychology and craft: why it stops the scroll, the layout, the type treatment, the hero subject's role, the material and lighting.
 
 Then output a JSON ARRAY of exactly 10 prompts, BEST FIRST, that clone the reference 1:1 for the brand. Rules:
-- Keep the reference's layout, composition, typography treatment and lighting exactly. Vary only the hero SUBJECT between the 10 (same role and placement, a different subject each time that fits the brand and the user's text).
+- Keep the reference's layout, composition, typography treatment and lighting exactly.
+- SUBJECT RULE (most important): the hero and every object in the image must come from the USER'S TEXT and topic, nothing else. If the text is about cats, show only cats. NEVER carry over any object, animal, person, product or prop from the reference, even if it is prominent there. Do not add any object the user's text does not call for. The reference only tells you WHERE the hero sits, its scale, pose style, and how it is lit.
+- Across the 10, vary only how the user's own subject is shown (angle, pose, treatment). Never swap in a different subject.
 - Replace the reference's colours with the brand colours (write hex codes in the descriptions). Use the brand fonts' feel for type styles.
 - Use the user's text verbatim for headline and subtitle. Never copy any text, handle, logo or watermark from the reference.
-- Surrounding elements: only small elements the reference actually has (labels, dashed arrows, dividers, frames), with NEW text. NEVER add page badges like "1/8" or "Swipe" arrows. NEVER draw a logo or brand icon.
+- Surrounding elements: only small graphic elements the reference actually has (labels, dashed arrows, dividers, frames), with NEW text. No extra objects, animals or people. NEVER add page badges like "1/8" or "Swipe" arrows. NEVER draw a logo or brand icon.
 - signature: ONLY if the user's text gives one; otherwise set "signature": null.
 
 Each item is a JSON object with EXACTLY:
@@ -94,7 +96,7 @@ Each item is a JSON object with EXACTLY:
  "art_direction": "e.g. classical editorial art direction",
  "headline": { "placement": "At the top, centered", "style": "oversized black editorial serif", "text": "..." },
  "subtitle": { "style": "smaller uppercase monospaced", "text": "..." },
- "hero": { "placement": "Occupying the lower half", "description": "a large grayscale Roman marble sculpture of ... with realistic stone grain, an upward-looking expression" },
+ "hero": { "placement": "Occupying the lower half", "description": "the user's subject, in the reference's hero placement, scale and lighting style" },
  "surrounding_elements": [ { "description": "a small \"Label\" with a curved dashed arrow", "position": "on the left" } ],
  "signature": { "text": "...", "position": "bottom-center", "tagline": "..." } or null,
  "spacing": "Clean spacing, balanced layout, and crisp typography."
