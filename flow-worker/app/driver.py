@@ -838,64 +838,107 @@ class PlaywrightFlowDriver(Driver):
                     vw, vh = vp["w"], vp["h"]
                     print(f"[stealth] Viewport size: {vw}x{vh}")
 
-                    # ── STEP 0: Grab the generated image straight from its src ──
+                    # ── STEP 0: Grab the generated image straight from its src (full-res) ──
                     # Preferred path: read the NEW image's URL off the page and fetch its bytes
                     # using the browser's own session. No menus, no Download button — which means
                     # it cannot wander into Flow's project-level menu (Rename / View trash /
-                    # Delete) the way the click flow has. Any failure here falls through to the
-                    # existing click-based download below, so behaviour is never worse than before.
-                    try:
-                        new_src = await page.evaluate('''(beforeSrcs) => {
+                    # Delete) the way the click flow has. The grid thumbnail is low-res (~286px),
+                    # so we open the overlay to force the FULL-res image to load and only accept a
+                    # src whose natural width is large. Any failure falls through to the click flow
+                    # below, so behaviour is never worse than before.
+                    MIN_FULL_WIDTH = 768  # anything smaller is a thumbnail, not the real asset
+
+                    async def _best_new_image():
+                        # The NEW http image (not present before generation) with the largest
+                        # natural width. Returns {"src", "w"} or None.
+                        return await page.evaluate('''(beforeSrcs) => {
                             const before = new Set(beforeSrcs);
-                            let best = null, bestArea = 0;
+                            let bestSrc = null, bestW = 0;
                             for (const img of document.querySelectorAll('img')) {
                                 const src = img.getAttribute('src') || '';
                                 if (!src.startsWith('http') || before.has(src)) continue;
-                                if (img.naturalWidth <= 0) continue;
-                                const r = img.getBoundingClientRect();
-                                const area = (r.width || img.naturalWidth) * (r.height || img.naturalHeight);
-                                if (area > bestArea) { best = src; bestArea = area; }
+                                const w = img.naturalWidth || 0;
+                                if (w > bestW) { bestW = w; bestSrc = src; }
                             }
-                            return best;
+                            return bestSrc ? { src: bestSrc, w: bestW } : null;
                         }''', before_srcs)
-                        if new_src:
-                            # Many Flow images are served by googleusercontent with a size suffix
-                            # (=s512 / =w1024); request the original instead. Non-matching URLs are
-                            # left untouched. We try the upgraded URL first, then the raw one.
+
+                    async def _fetch_bytes(url):
+                        b64 = await page.evaluate('''async (u) => {
+                            try {
+                                const resp = await fetch(u, { credentials: 'include' });
+                                if (!resp.ok) return null;
+                                const bytes = new Uint8Array(await resp.arrayBuffer());
+                                let binary = ''; const chunk = 0x8000;
+                                for (let i = 0; i < bytes.length; i += chunk) {
+                                    binary += String.fromCharCode.apply(null, bytes.subarray(i, i + chunk));
+                                }
+                                return btoa(binary);
+                            } catch (e) { return null; }
+                        }''', url)
+                        if not b64:
+                            return None
+                        data = base64.b64decode(b64)
+                        is_img = (data[:8] == b"\x89PNG\r\n\x1a\n" or data[:3] == b"\xff\xd8\xff"
+                                  or (data[:4] == b"RIFF" and data[8:12] == b"WEBP")
+                                  or data[:6] in (b"GIF87a", b"GIF89a"))
+                        return data if (is_img and len(data) > 4096) else None
+
+                    try:
+                        cand = await _best_new_image()
+                        # If we only have the small grid thumbnail, click it to open the overlay,
+                        # which loads the full-resolution image, then re-pick.
+                        opened_overlay = False
+                        if not cand or cand["w"] < MIN_FULL_WIDTH:
+                            try:
+                                clicked = await page.evaluate('''(beforeSrcs) => {
+                                    const before = new Set(beforeSrcs);
+                                    let best = null, bestA = 0;
+                                    for (const img of document.querySelectorAll('img')) {
+                                        const src = img.getAttribute('src') || '';
+                                        if (!src.startsWith('http') || before.has(src)) continue;
+                                        const r = img.getBoundingClientRect();
+                                        const a = r.width * r.height;
+                                        if (a > bestA && r.width > 80 && r.height > 80) { bestA = a; best = img; }
+                                    }
+                                    if (best) { best.click(); return true; }
+                                    return false;
+                                }''', before_srcs)
+                                opened_overlay = bool(clicked)
+                                if clicked:
+                                    for _ in range(12):  # wait up to ~7s for full-res to load
+                                        await page.wait_for_timeout(600)
+                                        cand = await _best_new_image()
+                                        if cand and cand["w"] >= MIN_FULL_WIDTH:
+                                            break
+                            except Exception as _oe:
+                                print(f"[stealth] STEP 0 overlay open failed: {_oe}")
+
+                        if cand and cand["w"] >= MIN_FULL_WIDTH:
+                            src = cand["src"]
                             candidates = []
-                            if "googleusercontent" in new_src or "ggpht" in new_src:
-                                candidates.append(re.sub(r'=[sw]\d+(-[a-z0-9]+)*$', '=s0', new_src))
-                            candidates.append(new_src)
-                            for cand in candidates:
+                            if "googleusercontent" in src or "ggpht" in src:
+                                candidates.append(re.sub(r'=[sw]\d+(-[a-z0-9]+)*$', '=s0', src))
+                            candidates.append(src)
+                            for c in candidates:
                                 try:
-                                    b64 = await page.evaluate('''async (u) => {
-                                        try {
-                                            const resp = await fetch(u, { credentials: 'include' });
-                                            if (!resp.ok) return null;
-                                            const buf = await resp.arrayBuffer();
-                                            const bytes = new Uint8Array(buf);
-                                            let binary = '';
-                                            const chunk = 0x8000;
-                                            for (let i = 0; i < bytes.length; i += chunk) {
-                                                binary += String.fromCharCode.apply(null, bytes.subarray(i, i + chunk));
-                                            }
-                                            return btoa(binary);
-                                        } catch (e) { return null; }
-                                    }''', cand)
-                                    if not b64:
-                                        continue
-                                    data = base64.b64decode(b64)
-                                    is_img = (data[:8] == b"\x89PNG\r\n\x1a\n" or data[:3] == b"\xff\xd8\xff"
-                                              or (data[:4] == b"RIFF" and data[8:12] == b"WEBP")
-                                              or data[:6] in (b"GIF87a", b"GIF89a"))
-                                    if is_img and len(data) > 1024:
-                                        print(f"[stealth] ✅ STEP 0: grabbed image directly from src "
-                                              f"({len(data)} bytes) {cand[:90]}", flush=True)
+                                    data = await _fetch_bytes(c)
+                                    if data:
+                                        print(f"[stealth] ✅ STEP 0: grabbed full-res image "
+                                              f"({cand['w']}px, {len(data)} bytes) {c[:90]}", flush=True)
                                         return data
                                 except Exception as _ce:
                                     print(f"[stealth] STEP 0 fetch failed for a candidate: {_ce}")
                                     continue
-                        print("[stealth] STEP 0: direct src grab unavailable, using download UI...", flush=True)
+
+                        print(f"[stealth] STEP 0: no full-res src "
+                              f"(best width {cand['w'] if cand else 0}px), using download UI...", flush=True)
+                        if opened_overlay:
+                            try:
+                                await page.keyboard.press("Escape")  # close overlay before the click flow
+                                await page.wait_for_timeout(400)
+                            except Exception:
+                                pass
                     except Exception as e0:
                         print(f"[stealth] STEP 0 failed ({e0}); using download UI...", flush=True)
 
