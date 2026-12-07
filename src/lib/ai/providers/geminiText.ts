@@ -73,16 +73,24 @@ export function getGeminiTextClient() {
             ...(withThinking ? { thinkingConfig: { thinkingBudget: 0 } } : {}),
           },
         }),
-        signal: AbortSignal.timeout(60_000),
+        signal: AbortSignal.timeout((body.max_tokens || 0) > 4000 ? 100_000 : 45_000),
       });
 
     const order = workingModel ? [workingModel, ...candidates.filter((m) => m !== workingModel)] : candidates;
     let lastErr = "no Gemini model configured";
     for (const model of order) {
-      let res = await call(model, true);
-      if (res.status === 400) res = await call(model, false); // a model that does not accept thinkingConfig
-      if (res.status === 404 || res.status === 429 || res.status === 403) {
-        // retired for new keys / out of free quota / not enabled: try the next model
+      let res: Response;
+      try {
+        res = await call(model, true);
+        if (res.status === 400) res = await call(model, false); // a model that does not accept thinkingConfig
+      } catch (e) {
+        // timeout / network drop: try the next model instead of failing the whole step
+        lastErr = `Gemini ${model} ${(e as Error).name}: ${(e as Error).message}`.slice(0, 200);
+        console.error(`[GEMINI] ${lastErr}`);
+        continue;
+      }
+      if ([403, 404, 429, 500, 502, 503, 504].includes(res.status)) {
+        // retired / out of quota / overloaded (503): try the next model
         lastErr = `Gemini ${res.status} on ${model}: ${(await res.text().catch(() => "")).slice(0, 160)}`;
         console.error(`[GEMINI] ${lastErr}`);
         continue;
