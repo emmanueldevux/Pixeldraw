@@ -75,6 +75,15 @@ class AccountPool:
                     a.state, a.job = "ready", None
                 self._accounts[i] = a
 
+            # FLOW_DISABLED_ACCOUNTS=carol,bob keeps specific accounts out of rotation
+            # (treated as paused). Remove an id from the list to bring it back.
+            disabled = {x.strip() for x in os.getenv("FLOW_DISABLED_ACCOUNTS", "").split(",") if x.strip()}
+            for i, a in self._accounts.items():
+                if i in disabled:
+                    a.state, a.job, a.reason = "paused", None, "disabled via FLOW_DISABLED_ACCOUNTS"
+                elif a.reason == "disabled via FLOW_DISABLED_ACCOUNTS":
+                    a.state, a.reason = "ready", ""   # no longer listed → back in rotation
+
     def _save(self) -> None:
         tmp = self._state_path + ".tmp"
         with open(tmp, "w") as f:
