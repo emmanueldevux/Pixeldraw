@@ -777,7 +777,9 @@ class PlaywrightFlowDriver(Driver):
                     await page.screenshot(path="debug_generation_timeout.png")
                     raise Retryable(
                         f"Generation did not finish within {deadline_s}s "
-                        f"(last state: pct={state['pct']!r} doneImg={state['doneImg']}). "
+                        f"(last state: pct={state['pct']!r} imgs={state['imgCount']} newImg={state['newImg']}). "
+                        f"Flow never produced a new image — likely a Flow-side stall "
+                        f"(account paused / rate-limited / content blocked). "
                         f"See debug_generation_timeout.png")
                 print("[stealth] Generation finished. Opening overlay...")
 

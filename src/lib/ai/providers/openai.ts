@@ -1023,21 +1023,41 @@ export async function prepareForFlow(request: {
   const trace: string[] = [];
   if (refs.length > 0) {
     for (const brain of brains) {
-      try {
-        const r = await prepareStructuredPrompt(brain.client, request.prompt, refs, style, toOpenAISize(request.size),
-          request.platform, request.brandName, request.productImage || null);
-        prompt = r.finalPrompt;
-        console.log(`[FLOW] prompt written by: ${brain.name}`);
-        trace.push(`Prompt writer: ${brain.name} (references: ${refs.length}, the style reference sent to Flow has its colour removed)`);
-        trace.push(`Layout picked: ${r.direction.layoutName} | background: ${r.direction.backgroundPattern}`);
-        trace.push(`Main subject it decided on (replaces what you may have asked for): ${r.visualSubject || "(none)"}`);
-        trace.push(`Borrowed technique: ${r.borrowedTechnique || "(none)"}`);
-        trace.push(`Reference DNA read from the template image(s): ${JSON.stringify(r.basePromptJSON).slice(0, 900)}`);
-        break;
-      } catch (err) {
-        console.error(`[FLOW] prompt brain '${brain.name}' failed, trying the next one:`, err);
-        trace.push(`Prompt writer '${brain.name}' FAILED: ${String((err as Error)?.message || err).slice(0, 160)}`);
+      let lastErr: unknown = null;
+      // Retry a brain on TRANSIENT errors (e.g. Gemini 503 "overloaded") before giving
+      // up on it. Without this, a single 503 drops us to the next brain — and with no
+      // OpenAI credits that means straight to the generic prompt. Hard failures like
+      // "no credits" are not retried, so they still fail fast.
+      for (let attempt = 1; attempt <= 3; attempt++) {
+        try {
+          const r = await prepareStructuredPrompt(brain.client, request.prompt, refs, style, toOpenAISize(request.size),
+            request.platform, request.brandName, request.productImage || null);
+          prompt = r.finalPrompt;
+          console.log(`[FLOW] prompt written by: ${brain.name}${attempt > 1 ? ` (attempt ${attempt})` : ""}`);
+          trace.push(`Prompt writer: ${brain.name} (references: ${refs.length}, the style reference sent to Flow has its colour removed)`);
+          trace.push(`Layout picked: ${r.direction.layoutName} | background: ${r.direction.backgroundPattern}`);
+          trace.push(`Main subject it decided on (replaces what you may have asked for): ${r.visualSubject || "(none)"}`);
+          trace.push(`Borrowed technique: ${r.borrowedTechnique || "(none)"}`);
+          trace.push(`Reference DNA read from the template image(s): ${JSON.stringify(r.basePromptJSON).slice(0, 900)}`);
+          break;
+        } catch (err) {
+          lastErr = err;
+          const msg = String((err as Error)?.message || err);
+          const noCredits = /no credits|insufficient|quota|billing/i.test(msg);
+          const transient = !noCredits && (/\b(429|500|502|503|504)\b/.test(msg)
+            || /overloaded|unavailable|temporar|rate.?limit|timeout|ECONNRESET|ETIMEDOUT/i.test(msg));
+          if (transient && attempt < 3) {
+            const backoff = attempt * 1200;
+            console.warn(`[FLOW] prompt brain '${brain.name}' transient error (attempt ${attempt}/3), retrying in ${backoff}ms: ${msg.slice(0, 160)}`);
+            await new Promise((res) => setTimeout(res, backoff));
+            continue;
+          }
+          break; // non-transient, or out of retries → fall through to the next brain
+        }
       }
+      if (prompt) break;
+      console.error(`[FLOW] prompt brain '${brain.name}' failed, trying the next one:`, lastErr);
+      trace.push(`Prompt writer '${brain.name}' FAILED: ${String((lastErr as Error)?.message || lastErr).slice(0, 160)}`);
     }
     if (!prompt) console.error("[FLOW] no prompt brain worked, using the standard brand prompt");
   } else {
