@@ -985,12 +985,19 @@ class PlaywrightFlowDriver(Driver):
                     try:
                         rect = await page.evaluate('''(beforeSrcs) => {
                             const before = new Set(beforeSrcs);
-                            let img = null, bw = 0;
+                            // Flow puts the newest generation in the TOP-LEFT slot (nearest the
+                            // sidebar). So pick the top-left-most content image; a "new" src (not
+                            // present before generation) wins over any pre-existing one as a
+                            // tiebreak, but position is the primary signal.
+                            let img = null, best = Infinity;
                             for (const im of document.querySelectorAll('img')) {
                                 const s = im.getAttribute('src') || '';
-                                if (!s.startsWith('http') || before.has(s)) continue;
-                                const w = im.naturalWidth || 0;
-                                if (w > bw) { bw = w; img = im; }
+                                if (!s.startsWith('http')) continue;
+                                const r = im.getBoundingClientRect();
+                                if (r.width < 100 || r.height < 100) continue;
+                                let score = r.top * 10000 + r.left;   // topmost, then leftmost
+                                if (!before.has(s)) score -= 1e9;     // prefer a freshly-generated image
+                                if (score < best) { best = score; img = im; }
                             }
                             if (!img) return null;
                             let el = img;  // reveal the card's hover toolbar
