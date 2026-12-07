@@ -5,11 +5,9 @@
 // Selected with imageProvider "nanobanana" (composer dropdown) or IMAGE_PROVIDER=nanobanana.
 // ============================================================
 
-import { brandRulesText } from "@/lib/billing/usage";
 import type { ImageGenerationRequest, ImageGenerationResponse } from "@/types";
 import type { StyleGuideData } from "@/types";
-import { prepareForFlow, compactFlowPrompt } from "@/lib/ai/providers/openai";
-import { prepareForFlowClone, cloneFlowEnabled } from "@/lib/ai/cloneFlow";
+import { prepareForFlowStyle } from "@/lib/ai/styleFlow";
 import { persistDataImage } from "@/lib/storage";
 
 /** Thrown instead of submitting when FLOW_MANUAL=1: carries everything needed to run the job by hand in Flow. */
@@ -37,30 +35,16 @@ export async function flowGenerateImage(
   const token = process.env.FLOW_WORKER_TOKEN;
   if (!base || !token) throw new Error("Nano Banana is not configured (FLOW_WORKER_URL / FLOW_WORKER_TOKEN)");
 
-  const prepArgs = {
+  // The one prompt path: Style Flow (reference -> 10 JSON prompts -> best one flattened to prose).
+  const prepared = await prepareForFlowStyle({
     prompt: request.prompt,
     size: request.size,
     referenceImages: request.referenceImages,
     styleGuide: request.styleGuide,
     platform: request.platform,
     brandName: request.brandName,
-    productImage: request.productImage,
-  };
-  // PRIMARY: the clone flow — Gemini studies the reference's style/psychology, writes the prompt,
-  // and the reference goes to Flow in FULL COLOUR. BACKUP: prepareForFlow (the previous path, which
-  // builds the brand wrapper and sends ONE colour-stripped style reference). CLONE_FLOW=0 forces backup.
-  let prepared: { prompt: string; reference: string | null; structured: boolean; trace: string };
-  if (cloneFlowEnabled() && request.referenceImages && request.referenceImages.length > 0) {
-    try {
-      prepared = await prepareForFlowClone(prepArgs);
-      console.log("[FLOW] prompt built by: CLONE FLOW (primary)");
-    } catch (e) {
-      console.error("[FLOW] clone flow failed, falling back to prepareForFlow:", e);
-      prepared = await prepareForFlow(prepArgs);
-    }
-  } else {
-    prepared = await prepareForFlow(prepArgs);
-  }
+  });
+  console.log("[FLOW] prompt built by: STYLE FLOW");
 
   // Attachments (the product photo and any others) are a different thing from the single style reference.
   const maxAttachments = Math.max(1, Number(process.env.FLOW_MAX_ATTACHMENTS || 3));
@@ -72,9 +56,8 @@ export async function flowGenerateImage(
   const toCdn = (img: string | null) => (img ? persistDataImage(img, "flow-refs") : Promise.resolve(null));
   const attachmentUrls = await Promise.all(attachments.map((a) => toCdn(a) as Promise<string>));
   const reference = await toCdn(prepared.reference);
-  const rules = brandRulesText();
-  const beforeCompact = rules ? `${prepared.prompt}\n\n${rules}` : prepared.prompt;
-  const prompt = await compactFlowPrompt(beforeCompact);
+  const beforeCompact = prepared.prompt;
+  const prompt = prepared.prompt; // sent as written, no compaction
   console.log("[FLOW] original request prompt:", String(request.prompt).slice(0, 4000));
   console.log("[FLOW] FINAL prompt sent to Flow (" + prompt.length + " chars):", prompt);
   console.log("[FLOW] prompt:", prepared.structured ? "structured (same as OpenAI)" : "standard brand prompt",
