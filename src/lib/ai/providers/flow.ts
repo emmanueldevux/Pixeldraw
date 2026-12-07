@@ -9,6 +9,7 @@ import { brandRulesText } from "@/lib/billing/usage";
 import type { ImageGenerationRequest, ImageGenerationResponse } from "@/types";
 import type { StyleGuideData } from "@/types";
 import { prepareForFlow, compactFlowPrompt } from "@/lib/ai/providers/openai";
+import { prepareForFlowClone, cloneFlowEnabled } from "@/lib/ai/cloneFlow";
 import { persistDataImage } from "@/lib/storage";
 
 /** Thrown instead of submitting when FLOW_MANUAL=1: carries everything needed to run the job by hand in Flow. */
@@ -36,9 +37,7 @@ export async function flowGenerateImage(
   const token = process.env.FLOW_WORKER_TOKEN;
   if (!base || !token) throw new Error("Nano Banana is not configured (FLOW_WORKER_URL / FLOW_WORKER_TOKEN)");
 
-  // Same prompt the OpenAI path would build (brand colours, tone, font, layout direction...), plus ONE style
-  // reference with its colour stripped. Flow only draws; the brand wrapper is built here.
-  const prepared = await prepareForFlow({
+  const prepArgs = {
     prompt: request.prompt,
     size: request.size,
     referenceImages: request.referenceImages,
@@ -46,7 +45,22 @@ export async function flowGenerateImage(
     platform: request.platform,
     brandName: request.brandName,
     productImage: request.productImage,
-  });
+  };
+  // PRIMARY: the clone flow — Gemini studies the reference's style/psychology, writes the prompt,
+  // and the reference goes to Flow in FULL COLOUR. BACKUP: prepareForFlow (the previous path, which
+  // builds the brand wrapper and sends ONE colour-stripped style reference). CLONE_FLOW=0 forces backup.
+  let prepared: { prompt: string; reference: string | null; structured: boolean; trace: string };
+  if (cloneFlowEnabled() && request.referenceImages && request.referenceImages.length > 0) {
+    try {
+      prepared = await prepareForFlowClone(prepArgs);
+      console.log("[FLOW] prompt built by: CLONE FLOW (primary)");
+    } catch (e) {
+      console.error("[FLOW] clone flow failed, falling back to prepareForFlow:", e);
+      prepared = await prepareForFlow(prepArgs);
+    }
+  } else {
+    prepared = await prepareForFlow(prepArgs);
+  }
 
   // Attachments (the product photo and any others) are a different thing from the single style reference.
   const maxAttachments = Math.max(1, Number(process.env.FLOW_MAX_ATTACHMENTS || 3));
