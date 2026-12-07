@@ -886,63 +886,80 @@ class PlaywrightFlowDriver(Driver):
                                   or data[:6] in (b"GIF87a", b"GIF89a"))
                         return data if (is_img and len(data) > 4096) else None
 
-                    try:
-                        cand = await _best_new_image()
-                        # If we only have the small grid thumbnail, click it to open the overlay,
-                        # which loads the full-resolution image, then re-pick.
-                        opened_overlay = False
-                        if not cand or cand["w"] < MIN_FULL_WIDTH:
-                            try:
-                                clicked = await page.evaluate('''(beforeSrcs) => {
-                                    const before = new Set(beforeSrcs);
-                                    let best = null, bestA = 0;
-                                    for (const img of document.querySelectorAll('img')) {
-                                        const src = img.getAttribute('src') || '';
-                                        if (!src.startsWith('http') || before.has(src)) continue;
-                                        const r = img.getBoundingClientRect();
-                                        const a = r.width * r.height;
-                                        if (a > bestA && r.width > 80 && r.height > 80) { bestA = a; best = img; }
-                                    }
-                                    if (best) { best.click(); return true; }
-                                    return false;
-                                }''', before_srcs)
-                                opened_overlay = bool(clicked)
-                                if clicked:
-                                    for _ in range(12):  # wait up to ~7s for full-res to load
-                                        await page.wait_for_timeout(600)
-                                        cand = await _best_new_image()
-                                        if cand and cand["w"] >= MIN_FULL_WIDTH:
-                                            break
-                            except Exception as _oe:
-                                print(f"[stealth] STEP 0 overlay open failed: {_oe}")
-
-                        if cand and cand["w"] >= MIN_FULL_WIDTH:
-                            src = cand["src"]
-                            candidates = []
-                            if "googleusercontent" in src or "ggpht" in src:
-                                candidates.append(re.sub(r'=[sw]\d+(-[a-z0-9]+)*$', '=s0', src))
-                            candidates.append(src)
-                            for c in candidates:
+                    async def grab_direct():
+                        """Return full-res image bytes read straight off the page, or None.
+                        No menus — so it cannot hit Flow's Delete. Opens the overlay to force
+                        the full-resolution image to load, accepts only a src wide enough to be
+                        the real asset (not the ~286px grid thumbnail), then restores the grid.
+                        This is the safety net behind the 2K download path and never fails a run."""
+                        try:
+                            cand = await _best_new_image()
+                            opened_overlay = False
+                            if not cand or cand["w"] < MIN_FULL_WIDTH:
                                 try:
-                                    data = await _fetch_bytes(c)
-                                    if data:
-                                        print(f"[stealth] ✅ STEP 0: grabbed full-res image "
-                                              f"({cand['w']}px, {len(data)} bytes) {c[:90]}", flush=True)
-                                        return data
-                                except Exception as _ce:
-                                    print(f"[stealth] STEP 0 fetch failed for a candidate: {_ce}")
-                                    continue
+                                    clicked = await page.evaluate('''(beforeSrcs) => {
+                                        const before = new Set(beforeSrcs);
+                                        let best = null, bestA = 0;
+                                        for (const img of document.querySelectorAll('img')) {
+                                            const src = img.getAttribute('src') || '';
+                                            if (!src.startsWith('http') || before.has(src)) continue;
+                                            const r = img.getBoundingClientRect();
+                                            const a = r.width * r.height;
+                                            if (a > bestA && r.width > 80 && r.height > 80) { bestA = a; best = img; }
+                                        }
+                                        if (best) { best.click(); return true; }
+                                        return false;
+                                    }''', before_srcs)
+                                    opened_overlay = bool(clicked)
+                                    if clicked:
+                                        for _ in range(12):  # wait up to ~7s for full-res to load
+                                            await page.wait_for_timeout(600)
+                                            cand = await _best_new_image()
+                                            if cand and cand["w"] >= MIN_FULL_WIDTH:
+                                                break
+                                except Exception as _oe:
+                                    print(f"[stealth] direct grab overlay open failed: {_oe}")
+                            if opened_overlay:
+                                try:
+                                    await page.keyboard.press("Escape")  # restore the grid state
+                                    await page.wait_for_timeout(300)
+                                except Exception:
+                                    pass
+                            if cand and cand["w"] >= MIN_FULL_WIDTH:
+                                src = cand["src"]
+                                candidates = []
+                                if "googleusercontent" in src or "ggpht" in src:
+                                    candidates.append(re.sub(r'=[sw]\d+(-[a-z0-9]+)*$', '=s0', src))
+                                candidates.append(src)
+                                for c in candidates:
+                                    try:
+                                        data = await _fetch_bytes(c)
+                                        if data:
+                                            print(f"[stealth] ✅ direct grab: full-res image "
+                                                  f"({cand['w']}px, {len(data)} bytes) {c[:90]}", flush=True)
+                                            return data
+                                    except Exception as _ce:
+                                        print(f"[stealth] direct grab fetch failed: {_ce}")
+                                        continue
+                            print(f"[stealth] direct grab: no full-res src "
+                                  f"(best width {cand['w'] if cand else 0}px)", flush=True)
+                        except Exception as e0:
+                            print(f"[stealth] direct grab failed ({e0})", flush=True)
+                        return None
 
-                        print(f"[stealth] STEP 0: no full-res src "
-                              f"(best width {cand['w'] if cand else 0}px), using download UI...", flush=True)
-                        if opened_overlay:
-                            try:
-                                await page.keyboard.press("Escape")  # close overlay before the click flow
-                                await page.wait_for_timeout(400)
-                            except Exception:
-                                pass
-                    except Exception as e0:
-                        print(f"[stealth] STEP 0 failed ({e0}); using download UI...", flush=True)
+                    # 2K resolution only comes from Flow's Download menu. FLOW_PREFER_2K (default on)
+                    # runs the download path first to get 2K; the direct grab (848px) backs it up so
+                    # a run still delivers if the menu can't be driven. Set FLOW_PREFER_2K=0 to prefer
+                    # the fast, reliable direct grab and skip the download UI entirely.
+                    prefer_2k = os.getenv("FLOW_PREFER_2K", "1") == "1"
+                    if not prefer_2k:
+                        _direct = await grab_direct()
+                        if _direct:
+                            return _direct
+                        print("[stealth] direct grab unavailable, trying the download UI...", flush=True)
+                    else:
+                        print("[stealth] FLOW_PREFER_2K=1 — trying the Download→2K menu first "
+                              "(direct grab is the fallback)...", flush=True)
 
                     # ── STEP 1: Click 3-dots menu on the image card ──
                     # DON'T click the image itself (that opens an overlay view).
@@ -1022,6 +1039,7 @@ class PlaywrightFlowDriver(Driver):
                             await page.wait_for_timeout(250)
                             await dots.nth(i).click(timeout=2000)
                             await page.wait_for_timeout(700)
+                            await snap(page, f"debug_dots_{i}_menu")  # capture each menu for diagnosis
                             st = await _open_menu_state()
                             if st["deleteDialog"]:
                                 await _escape_danger()
@@ -1149,6 +1167,13 @@ class PlaywrightFlowDriver(Driver):
                     except Exception as e2:
                         print(f"❌ All download methods failed: {e2}")
                         await snap(page, "debug_download_failed_all")
+                        # Last resort: deliver the direct-grab image (848px) so the run still
+                        # succeeds. Not 2K, but far better than failing with no image.
+                        _direct = await grab_direct()
+                        if _direct:
+                            print("[stealth] Download UI failed; delivered via direct-grab fallback "
+                                  "(full-res page image, not 2K).", flush=True)
+                            return _direct
                         raise Retryable(f"Download failed - 3-dots: {e}, fallback: {e2}")
 
             except PWTimeout as e:
