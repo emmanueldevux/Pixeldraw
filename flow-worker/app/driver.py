@@ -977,6 +977,90 @@ class PlaywrightFlowDriver(Driver):
                         print("[stealth] FLOW_PREFER_2K=1 — trying the Download→2K menu first "
                               "(direct grab is the fallback)...", flush=True)
 
+                    # ── PREFERRED: the GENERATED image's own ⋮ → Download → 2K ──
+                    # The per-image card menu (Favorite / Reuse prompt / Animate / Download▸ / …)
+                    # has a Download submenu with 1K / 2K / 4K. We anchor the ⋮ to the generated
+                    # image's card specifically, so we never hit the project/multi "Download" that
+                    # zips the reference in too. Then hover Download and click 2K (fallback 1K).
+                    try:
+                        rect = await page.evaluate('''(beforeSrcs) => {
+                            const before = new Set(beforeSrcs);
+                            let img = null, bw = 0;
+                            for (const im of document.querySelectorAll('img')) {
+                                const s = im.getAttribute('src') || '';
+                                if (!s.startsWith('http') || before.has(s)) continue;
+                                const w = im.naturalWidth || 0;
+                                if (w > bw) { bw = w; img = im; }
+                            }
+                            if (!img) return null;
+                            let el = img;  // reveal the card's hover toolbar
+                            for (let i = 0; i < 5 && el; i++) {
+                                el.dispatchEvent(new MouseEvent('mouseover', {bubbles: true}));
+                                el.dispatchEvent(new MouseEvent('mouseenter', {bubbles: true}));
+                                el = el.parentElement;
+                            }
+                            const r = img.getBoundingClientRect();
+                            return { x: r.left, y: r.top, w: r.width, h: r.height };
+                        }''', before_srcs)
+                        if not rect:
+                            raise Exception("generated image not found for anchored download")
+                        # Keep the hover toolbar visible by moving the real cursor to the card's top-right.
+                        await page.mouse.move(rect["x"] + rect["w"] - 24, rect["y"] + 24)
+                        await page.wait_for_timeout(700)
+                        await snap(page, "debug_anchor_hover")
+                        # Click the ⋮ button that lives inside THIS image's card.
+                        clicked = await page.evaluate('''(rect) => {
+                            const within = (r) => r.left >= rect.x - 8 && r.right <= rect.x + rect.w + 8
+                                                 && r.top >= rect.y - 8 && r.bottom <= rect.y + rect.h + 48;
+                            const cands = [...document.querySelectorAll('button, [role="button"]')].filter((b) => {
+                                const al = ((b.getAttribute('aria-label') || '') + ' ' + (b.textContent || '')).toLowerCase();
+                                const more = al.includes('more') || al.includes('option') || b.querySelector('[data-icon="more_vert"]');
+                                if (!more) return false;
+                                const r = b.getBoundingClientRect();
+                                return r.width > 0 && r.height > 0 && within(r);
+                            });
+                            if (!cands.length) return false;
+                            cands[0].click();
+                            return true;
+                        }''', rect)
+                        if not clicked:
+                            raise Exception("per-image ⋮ not found within the generated card")
+                        await page.wait_for_timeout(900)
+                        await snap(page, "debug_anchor_menu")
+                        st = await _open_menu_state()
+                        if st["deleteDialog"]:
+                            await _escape_danger()
+                            raise Exception("unexpected delete dialog")
+                        if not st["hasDownload"]:
+                            raise Exception("anchored menu has no Download item")
+                        # Open the Download submenu (hover) then click 2K, else 1K.
+                        dl = page.locator('[role="menuitem"]:has-text("Download"), li:has-text("Download"), text="Download"').first
+                        await dl.hover()
+                        await page.wait_for_timeout(900)
+                        await snap(page, "debug_anchor_resolution")
+                        got = None
+                        for res in ["2K", "1K"]:
+                            try:
+                                opt = page.locator(f'text="{res}"').first
+                                if await opt.count() > 0 and await opt.is_visible(timeout=1500):
+                                    async with page.expect_download(timeout=30000) as di:
+                                        await opt.click()
+                                    got = await di.value
+                                    print(f"[stealth] ✅ anchored Download→{res}: {got.suggested_filename}", flush=True)
+                                    break
+                            except Exception:
+                                continue
+                        if got is None:
+                            raise Exception("2K/1K option not clickable in the submenu")
+                        return await _extract_download(got)
+                    except Exception as _ae:
+                        print(f"[stealth] anchored per-image 2K failed ({_ae}); falling back to the menu scan...", flush=True)
+                        try:
+                            await page.keyboard.press("Escape")
+                            await page.wait_for_timeout(300)
+                        except Exception:
+                            pass
+
                     # ── STEP 1: Click 3-dots menu on the image card ──
                     # DON'T click the image itself (that opens an overlay view).
                     # The 3-dots ⋮ is on the image card directly (top-right, next to ♡ and ↩).
