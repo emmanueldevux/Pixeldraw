@@ -16,7 +16,8 @@ type Msg = { role: string; content: string | Part[] };
 
 // Google retires models for new keys (gemini-2.5-flash already answers 404 "no longer available to new users"),
 // so try a short list in order and remember the one that works. GEMINI_TEXT_MODEL can be a comma-separated list.
-const DEFAULT_MODELS = ["gemini-3.5-flash-lite", "gemini-3.1-flash-lite", "gemini-3.5-flash"];
+// Fallback order: 3.5-flash-lite first (cheapest), then older generations as capacity relief when 3.x is slammed.
+const DEFAULT_MODELS = ["gemini-3.5-flash-lite", "gemini-3.1-flash-lite", "gemini-3.5-flash", "gemini-2.0-flash", "gemini-1.5-flash"];
 let workingModel: string | null = null;
 const MAX_IMAGE_BYTES = 10 * 1024 * 1024;
 
