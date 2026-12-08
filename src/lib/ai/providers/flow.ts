@@ -71,6 +71,7 @@ export async function flowGenerateImage(
     ? "You are an elite art director and senior composite designer. The attached reference image shows the EXACT spatial composition, lighting, depth layering, and visual energy to use. Analyze the reference closely: its lighting setup, Z-axis depth layering, how subjects physically interact with the typography and background elements, surface treatment, and compositional accents. Generate a brand-new, single-frame social media poster in full color using this exact spatial composition and visual energy — do not copy the reference's text, logos, handles, or specific objects. The new content is described below.\n\n"
     : "";
   const prompt = blueprintPrefix + prepared.prompt; // sent as written, no compaction
+  if (prepared.trace) console.log("[FLOW] V1 trace:\n" + prepared.trace);
   console.log("[FLOW] original request prompt:", String(request.prompt).slice(0, 4000));
   console.log("[FLOW] FINAL prompt sent to Flow (" + prompt.length + " chars):", prompt);
   console.log("[FLOW] prompt:", prepared.structured ? "structured (same as OpenAI)" : "standard brand prompt",
