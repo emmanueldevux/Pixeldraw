@@ -143,10 +143,14 @@ export async function prepareForFlowStyle(request: {
 
   // Post-process: fix common Gemini rule violations before flattening
   const best = cands[0];
-  // Null out signature if it looks auto-generated (swipe, carousel, or user didn't provide one)
+  const userTextLower = request.prompt.toLowerCase();
+  // Null out signature if Gemini invented carousel/swipe text that the user didn't write
   if (best.signature) {
     const sigText = str(best.signature.text).toLowerCase();
-    if (sigText.includes("swipe") || sigText.includes("1/") || sigText.includes("slide") || sigText.includes("carousel")) {
+    const badWords = ["swipe", "1/", "slide", "carousel"];
+    const hasBadWord = badWords.some((w) => sigText.includes(w));
+    const userWroteIt = badWords.some((w) => sigText.includes(w) && userTextLower.includes(w));
+    if (hasBadWord && !userWroteIt) {
       best.signature = null;
     }
   }
