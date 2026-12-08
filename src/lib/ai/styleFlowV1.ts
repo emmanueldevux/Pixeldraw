@@ -267,6 +267,8 @@ export async function prepareForFlowStyleV1(request: {
   } as unknown as Parameters<typeof client.chat.completions.create>[0]);
 
   const raw = (r as { choices?: { message?: { content?: string } }[] }).choices?.[0]?.message?.content || "";
+  if (!raw) console.error("[V1] Gemini returned empty response");
+  else console.log("[V1] Gemini raw response (first 500 chars):", raw.slice(0, 500));
   const cands = parseCandidates(raw);
   if (!cands.length) throw new Error("Style flow V1: Gemini did not return usable JSON. Try again.");
 
