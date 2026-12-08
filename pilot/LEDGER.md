@@ -315,3 +315,4 @@ PRJ 2026-12-08 flow.ts: log reference + attachment URLs
 - PRJ UI: renamed "Secondary" to "Text" in ProjectSettings color picker to match onboarding and settings pages
 - PRJ UI: moved "Always use this background" checkbox below the colour grid in OnboardingModal
 - PRJ UI: renamed "Pick a style you like" to "Pick a template" in OnboardingModal
+- PRJ UI: moved Offers section to the bottom of ProjectSettings

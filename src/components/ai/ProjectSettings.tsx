@@ -502,9 +502,6 @@ export default function ProjectSettings({ brandId, platform }: { brandId: string
           </div>
           </Section>
 
-        {/* ===== Offers, below Style references and Colors (the one part of the brand brain users edit) ===== */}
-        <OffersBox brandId={brandId} />
-
         {/* ===== Fonts ===== */}
         <Section icon={<Type size={15} />} title="Fonts">
   <div className="grid grid-cols-2 gap-3">
@@ -713,6 +710,9 @@ export default function ProjectSettings({ brandId, platform }: { brandId: string
             </div>
           )}
         </Section>
+
+        {/* ===== Offers ===== */}
+        <OffersBox brandId={brandId} />
       </div>
 
       {/* ===== Save bar ===== */}
