@@ -133,16 +133,16 @@ const fileToBase64 = (file: File): Promise<string> =>
   });
 
 function ColourBox({ label, value, onChange, disabled }: { label: string; value: string; onChange: (v: string) => void; disabled?: boolean }) {
-  const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(value);
+  useEffect(() => setDraft(value), [value]);
   const commitHex = () => {
-    let h = draft.trim().replace(/^#/, "");
-    if (/^[0-9a-fA-F]{6}$/.test(h)) { onChange(`#${h}`); }
-    else if (/^[0-9a-fA-F]{3}$/.test(h)) { onChange(`#${h[0]}${h[0]}${h[1]}${h[1]}${h[2]}${h[2]}`); }
-    setEditing(false);
+    const h = draft.trim().replace(/^#/, "");
+    if (/^[0-9a-fA-F]{6}$/.test(h)) onChange(`#${h.toUpperCase()}`);
+    else if (/^[0-9a-fA-F]{3}$/.test(h)) onChange(`#${(h[0] + h[0] + h[1] + h[1] + h[2] + h[2]).toUpperCase()}`);
+    else setDraft(value); // not a valid colour: put the old one back
   };
   return (
-    <div className="flex items-center gap-2.5 rounded-xl border border-gray-200 px-3 h-12">
+    <div className="flex items-center gap-2.5 rounded-xl border border-gray-200 px-3 py-1.5 min-h-12">
       <label className="flex-shrink-0">
         <input type="color" value={value} disabled={disabled} onChange={(e) => onChange(e.target.value)} className="w-7 h-7 rounded-md border-0 bg-transparent cursor-pointer disabled:opacity-40" />
       </label>
@@ -150,22 +150,20 @@ function ColourBox({ label, value, onChange, disabled }: { label: string; value:
         <span className="block text-[12px] font-semibold text-gray-800 leading-tight">{label}</span>
         {disabled ? (
           <span className="block text-[11px] text-gray-400 font-mono leading-tight">AI decides</span>
-        ) : editing ? (
+        ) : (
           <input
-            autoFocus
             type="text"
             value={draft}
             onChange={(e) => setDraft(e.target.value)}
+            onFocus={(e) => e.target.select()}
             onBlur={commitHex}
-            onKeyDown={(e) => { if (e.key === "Enter") commitHex(); if (e.key === "Escape") setEditing(false); }}
-            className="block w-20 text-[11px] text-gray-700 font-mono leading-tight bg-transparent border-b border-gray-300 outline-none px-0 py-0"
-            placeholder="#000000"
+            onKeyDown={(e) => { if (e.key === "Enter") (e.target as HTMLInputElement).blur(); }}
+            spellCheck={false}
+            maxLength={7}
+            placeholder="#9DFB50"
+            aria-label={`${label} hex colour`}
+            className="mt-0.5 block w-24 rounded-md border border-gray-200 bg-white px-1.5 py-0.5 text-[11px] font-mono uppercase text-gray-700 outline-none focus:border-gray-900"
           />
-        ) : (
-          <span
-            className="block text-[11px] text-gray-400 font-mono leading-tight cursor-text hover:text-gray-600"
-            onClick={() => { setDraft(value); setEditing(true); }}
-          >{value}</span>
         )}
       </span>
     </div>
