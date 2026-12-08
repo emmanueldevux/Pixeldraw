@@ -440,7 +440,7 @@ function Wizard({ onClose, kindProp, openChat, presetPackId, templateName }: { o
         <div className="space-y-6">
           {kind !== "carousels" && (
           <div>
-            <p className="mb-2 text-sm font-semibold text-gray-800">Pick a style you like</p>
+            <p className="mb-2 text-sm font-semibold text-gray-800">Pick a template</p>
             {templatesLoading ? (
               <div className="flex justify-center py-6"><Loader2 className="animate-spin text-gray-300" size={20} /></div>
             ) : templates.length === 0 ? (
