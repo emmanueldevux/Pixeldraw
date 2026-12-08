@@ -108,17 +108,22 @@ async function handlePOST(request: Request) {
 
     if (preferFlow) {
       console.log("[IMAGE] 🚀 Using Nano Banana (flow-worker)...", productImage ? "(with product image)" : "");
-      // If the user didn't attach a reference, randomly pick one from the brand's generationPool
+      // If the user didn't attach a reference, randomly pick one:
+      //   - from the user's own referenceImages (their uploads) if they have any
+      //   - otherwise from generationPool (template panels)
+      // Never mix the two pools together.
       let resolvedReferences: string[] = referenceImages || [];
       if (!resolvedReferences.length && brand) {
         const sg = brand.styleGuide as unknown as { generationPool?: string[]; referenceImages?: string[] } | null;
-        const pool = Array.isArray(sg?.generationPool) && sg!.generationPool!.length
-          ? sg!.generationPool as string[]
-          : Array.isArray(sg?.referenceImages) ? sg!.referenceImages as string[] : [];
+        const userRefs = Array.isArray(sg?.referenceImages) ? (sg!.referenceImages as string[]).filter(Boolean) : [];
+        const templatePool = Array.isArray(sg?.generationPool) ? (sg!.generationPool as string[]).filter(Boolean) : [];
+        // User's own refs take priority; fall back to template pool
+        const pool = userRefs.length ? userRefs : templatePool;
         if (pool.length) {
           const picked = pool[Math.floor(Math.random() * pool.length)];
           resolvedReferences = [picked];
-          console.log(`[IMAGE] 🎲 Random reference picked from pool (${pool.length} available):`, picked);
+          const src = userRefs.length ? "user refs" : "template pool";
+          console.log(`[IMAGE] 🎲 Random reference picked from ${src} (${pool.length} available):`, picked);
         }
       }
       response = await flowGenerateImage({ prompt, size: imageSize, styleGuide: brandStyleGuide, productImage: productImage || null, referenceImages: resolvedReferences, brandName: brandName || (brand as any)?.name || null });
