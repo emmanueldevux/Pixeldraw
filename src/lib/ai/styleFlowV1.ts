@@ -228,9 +228,13 @@ export async function prepareForFlowStyleV1(request: {
     "IMPORTANT: Write each field value as a full, rich descriptive sentence — the way a senior art director briefs a designer.",
     "These field values are joined directly into the final image prompt, so be specific: include exact positions, materials, lighting quality, shadow type, how elements bleed off edges, card angles, arrow details, sparkle style.",
     "Bad: \"Circular ring behind product.\" Good: \"A thick oversized circular ring extends beyond the top-right and lower-right canvas edges, sitting behind the hero product to create depth and frame the composition.\"",
+    "CRITICAL — HERO RENDER STYLE: Study the reference image closely. If the hero product is a photorealistic photo or 3D render, set hero.render to 'Photorealistic premium studio product rendering, preserving exact brand identity, colors, geometry, proportions, and material textures'. If it is a flat vector illustration, set it to 'Flat vector illustration with crisp clean shapes'. Do NOT default to illustration if the reference shows real product photography.",
+    "CRITICAL — STYLE FIELD: The style field must describe the exact visual treatment you see in the reference — 'luxury editorial product advertising', 'flat vector infographic', 'dark tech SaaS', etc. Clone it, don't invent it.",
   ].join("\n");
 
-  const client = getGeminiTextClient();
+  // V1 does reference image analysis — use the stronger model (not lite) so it
+  // correctly reads render style (photorealistic vs flat vector) from the reference.
+  const client = getGeminiTextClient(reference ? "gemini-3.5-flash" : undefined);
 
   const userContent: any = reference
     ? [

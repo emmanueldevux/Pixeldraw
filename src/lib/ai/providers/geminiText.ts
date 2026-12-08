@@ -40,12 +40,17 @@ async function toInlineData(url: string): Promise<{ mime_type: string; data: str
   return { mime_type: /^image\//.test(type) ? type : "image/jpeg", data: buf.toString("base64") };
 }
 
-/** Looks like the part of the OpenAI client the prompt steps use. Cast to OpenAI where one is expected. */
-export function getGeminiTextClient() {
+/** Looks like the part of the OpenAI client the prompt steps use. Cast to OpenAI where one is expected.
+ *  @param preferModel - put this model first in the fallback chain (e.g. "gemini-3.5-flash" for image analysis) */
+export function getGeminiTextClient(preferModel?: string) {
   const key: string = process.env.GEMINI_API_KEY || "";
   if (!key) throw new Error("GEMINI_API_KEY is not set");
   const models = (process.env.GEMINI_TEXT_MODEL || "").split(",").map((m) => m.trim()).filter(Boolean);
-  const candidates = models.length ? models : DEFAULT_MODELS;
+  const base = models.length ? models : DEFAULT_MODELS;
+  // If a preferred model is requested, put it first (deduplicated)
+  const candidates = preferModel
+    ? [preferModel, ...base.filter((m) => m !== preferModel)]
+    : base;
 
   async function create(body: { messages: Msg[]; max_tokens?: number; temperature?: number }) {
     const contents = await Promise.all(
