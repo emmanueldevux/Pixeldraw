@@ -224,7 +224,7 @@ export async function prepareForFlowStyleV1(request: {
     ...(ctx ? [`Brand context (use these colors and details):\n${ctx}`, ""] : []),
     `Ad request (use this exact copy):\n${request.prompt}`,
     "",
-    "Return a JSON array of exactly 5 filled concepts, best first.",
+    "Return a JSON array of exactly 3 filled concepts, best first.",
     "Replace every \"--\" with real content. Output ONLY the JSON array.",
     "",
     "FIELD RULES — read carefully before filling each field:",
@@ -262,7 +262,7 @@ export async function prepareForFlowStyleV1(request: {
   const r = await client.chat.completions.create({
     model: "ignored",
     temperature: 0.75,
-    max_tokens: 4000,
+    max_tokens: 8192,
     messages: [{ role: "user", content: userContent }],
   } as unknown as Parameters<typeof client.chat.completions.create>[0]);
 
