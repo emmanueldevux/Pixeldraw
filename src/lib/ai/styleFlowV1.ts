@@ -187,6 +187,9 @@ export function flattenV1Json(c: Record<string, any>): string {
   // ── Reference priority / visual fidelity ──
   if (c.reference_priority) parts.push(`${str(c.reference_priority)}.`);
 
+  // ── Safe zone — always appended ──
+  parts.push(`CRITICAL: Every word, label, logo, and UI element must be FULLY VISIBLE and completely within the canvas bounds. Keep all text and elements at least 6% from every edge. Nothing may bleed off or be clipped at any edge.`);
+
   // ── Closing: hierarchy + negative prompt ──
   const neg = str(c.negative_prompt);
   const closing = `Clean, legible typography and balanced hierarchy led by the headline, then the hero product, then the supporting elements`;

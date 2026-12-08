@@ -75,6 +75,7 @@ export function flattenStyleJson(c: Record<string, any>, aspect: string): string
   const around = [...elText, sig].filter(Boolean);
   if (around.length) out.push(`Around the subject are ${around.join(", ")}.`);
   out.push(str(c.spacing) || "Clean spacing, balanced layout, and crisp typography.");
+  out.push("CRITICAL: Every word, label, logo, and UI element must be FULLY VISIBLE and completely within the canvas bounds. Keep all text and elements at least 6% from every edge. Nothing may bleed off or be clipped.");
   return out.join(" ");
 }
 
