@@ -491,7 +491,7 @@ export default function ProjectSettings({ brandId, platform }: { brandId: string
           </div>
           <div className="grid grid-cols-2 gap-x-3 gap-y-3.5">
             <ColorField label="Primary" value={state.primaryColor} onChange={(v) => patch({ primaryColor: v })} />
-            <ColorField label="Secondary" value={state.secondaryColor} onChange={(v) => patch({ secondaryColor: v })} />
+            <ColorField label="Text" value={state.secondaryColor} onChange={(v) => patch({ secondaryColor: v })} />
             <ColorField label="Accent" value={state.accentColor} onChange={(v) => patch({ accentColor: v })} />
             <ColorField
               label="Background"

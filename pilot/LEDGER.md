@@ -312,3 +312,4 @@ PRJ 2026-12-08 flow.ts: log reference + attachment URLs
 - PRJ styleFlow: strengthened SUBJECT RULE with concrete examples (reference objects=layout only, never copy what they are); signature must be null unless user provided one; tagline must not be a style note; added post-processing to catch Gemini violations (strip swipe/carousel signatures, strip style-note taglines); added blueprint prefix to Flow prompt ("Use the uploaded reference image as a strict composition and layout blueprint")
 - PRJ styleFlow: swipe/carousel signature filter now checks against user's original text — if user wrote "Swipe for the checklist" it stays, only stripped when Gemini invented it
 - PRJ styleFlow: "Swipe" always stripped — single ad, never a carousel; reinforced in SYSTEM prompt too
+- PRJ UI: renamed "Secondary" to "Text" in ProjectSettings color picker to match onboarding and settings pages
