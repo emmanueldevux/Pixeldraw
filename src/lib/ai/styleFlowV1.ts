@@ -85,10 +85,17 @@ export function flattenV1Json(c: Record<string, any>, aspect?: string): string {
     parts.push(h + ".");
   }
 
+  // Brand colors (guaranteed from post-process override)
+  const extraColors: string[] = [];
+  if (c.primary_color) extraColors.push(`primary ${str(c.primary_color)}`);
+  if (c.text_color) extraColors.push(`text ${str(c.text_color)}`);
+  if (extraColors.length) parts.push(`Brand colors: ${extraColors.join(", ")}.`);
+  if (c.font) parts.push(`Font style: ${str(c.font)}.`);
+
   // Accent words / highlighted text
   if (c.accent_words) {
     const aw = Array.isArray(c.accent_words) ? c.accent_words.join(", ") : str(c.accent_words);
-    if (aw) parts.push(`Highlight in accent color: "${aw}".`);
+    if (aw) parts.push(`Highlight in accent color (${str(c.accent) || "accent"}): "${aw}".`);
   }
 
   // Hero product
@@ -155,6 +162,25 @@ export function flattenV1Json(c: Record<string, any>, aspect?: string): string {
   return parts.join(" ").trim();
 }
 
+/** Parse Tag/Headline/Subline/Accent from the user's ad request text. */
+function parseAdFields(prompt: string): { tag?: string; headline?: string; subline?: string; accentWords?: string[] } {
+  const lines = prompt.split("\n");
+  const get = (key: string) => {
+    const line = lines.find((l) => new RegExp(`^\\s*${key}\\s*:`, "i").test(l));
+    return line ? line.replace(new RegExp(`^\\s*${key}\\s*:\\s*`, "i"), "").trim() : undefined;
+  };
+  const tag = get("tag") || get("eyebrow");
+  const headline = get("headline");
+  const subline = get("subline") || get("subtitle") || get("sub");
+
+  // Parse accent words like (accent "Touch Ads") or accent: "Touch Ads"
+  const accentMatch = prompt.match(/\(?\s*accent\s+["']([^"']+)["']\s*\)?/i)
+    || prompt.match(/accent\s*:\s*["']([^"']+)["']/i);
+  const accentWords = accentMatch ? [accentMatch[1]] : undefined;
+
+  return { tag, headline, subline, accentWords };
+}
+
 export async function prepareForFlowStyleV1(request: {
   prompt: string;
   size?: string;
@@ -166,6 +192,7 @@ export async function prepareForFlowStyleV1(request: {
   const reference = request.referenceImages?.[0] || null;
   const brand = brandBlock(request.styleGuide, request.brandName);
   const productName = request.brandName || "this brand";
+  const sg = request.styleGuide;
 
   // The simple, high-performing prompt — Gemini does the psychology analysis
   const userPrompt = [
@@ -201,6 +228,28 @@ export async function prepareForFlowStyleV1(request: {
   if (!cands.length) throw new Error("Style flow V1: Gemini did not return usable JSON. Try again.");
 
   const best = cands[0];
+
+  // ── Post-process: override with real brand values + exact user text ──
+  // Gemini may rephrase or drop these; we guarantee them in the final prompt.
+  const adFields = parseAdFields(request.prompt);
+
+  // Brand colors → override whatever Gemini put
+  if (sg?.backgroundColor) best.background = sg.backgroundColor;
+  if (sg?.primaryColor) best.primary_color = sg.primaryColor;
+  if (sg?.accentColor) best.accent = sg.accentColor;
+  if (sg?.secondaryColor) best.text_color = sg.secondaryColor;
+  if (sg?.headingFont) best.font = sg.headingFont;
+
+  // User's exact ad text → override
+  if (adFields.tag) best.eyebrow = adFields.tag;
+  if (adFields.headline) best.headline = adFields.headline;
+  if (adFields.subline) {
+    // Strip "Swipe" fragments (single ad, never carousel)
+    const cleaned = adFields.subline.replace(/swipe\s*(for\s*)?/gi, "").trim();
+    if (cleaned) best.subtitle = cleaned;
+  }
+  if (adFields.accentWords?.length) best.accent_words = adFields.accentWords;
+
   const prompt = flattenV1Json(best, request.size);
   if (prompt.length < 40) throw new Error("Style flow V1: prompt came back too short. Try again.");
 
