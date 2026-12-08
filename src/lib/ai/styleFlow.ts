@@ -59,6 +59,8 @@ export function flattenStyleJson(c: Record<string, any>, aspect: string): string
   const bg = str(c.background?.description) || str(c.background);
   const h = c.headline || {}, sub = c.subtitle || {}, hero = c.hero || {};
   const out: string[] = [];
+  const analysis = str(c.visual_analysis);
+  if (analysis) out.push(`Reference analysis (match this spatial composition and visual energy exactly): ${analysis}`);
   out.push(`A ${aspect} social media graphic${bg ? ` on ${bg}` : ""}${str(c.art_direction) ? ` with ${str(c.art_direction)}` : ""}.`);
   if (str(h.text)) {
     let s = `${str(h.placement) || "At the top"}, ${/^(a|an)\s/i.test(str(h.style)) ? str(h.style) : `a ${str(h.style) || "bold"}`} headline reads "${str(h.text)}"`;
@@ -76,38 +78,41 @@ export function flattenStyleJson(c: Record<string, any>, aspect: string): string
   return out.join(" ");
 }
 
-const SYSTEM = `You are an elite art director and visual psychologist. You get ONE reference image and a brief for a brand.
+const SYSTEM = `You are an elite art director and senior composite designer. You get ONE reference image and a brief for a brand.
 
-Silently analyse the reference's psychology and craft: why it stops the scroll, the layout, the type treatment, the hero subject's role, the material and lighting.
+Study the reference image closely as a designer would: its lighting setup (studio, natural, rim light, soft, dramatic), its Z-axis depth layering (foreground/midground/background), how the subjects physically interact with the typography (sitting behind it, breaking through it, cast shadows on it), its surface/terrain treatment, any UI accents, and the overall visual energy.
 
-Then output a JSON ARRAY of exactly 10 prompts, BEST FIRST, that clone the reference's STYLE and LAYOUT for the brand. Rules:
+Then output a JSON ARRAY of exactly 10 concepts, BEST FIRST, that clone the reference's SPATIAL COMPOSITION, LIGHTING and VISUAL ENERGY for the brand. Each concept must include a specific HERO IMAGE idea drawn from the user's text and brand topic (a product shot, scene, environment, or subject), styled with the reference's lighting and depth — the ad must not be a flat text card.
 
 SUBJECT RULE — MOST IMPORTANT, READ CAREFULLY:
-Every object, product, animal, person, screen, card, bottle, prop, device, and visual element in the output must come ONLY from the user's text and brand. The reference tells you the LAYOUT (where things sit, how big, the angle, the lighting, the spacing) but NEVER what the things are. Pretend you cannot see what the objects in the reference are — you can only see their shapes, positions, and lighting.
-Example: if the reference shows an Amazon listing card with a bottle and a phone with a checklist, but the user's text is about a phone brand — show ONLY the phone brand's product. No Amazon card, no bottle, no checklist, no "CHECK THIS" pill. Those are reference objects and must NEVER appear.
-Example: if the reference shows a dog but the user's text is about cats — show ONLY cats. Zero dogs.
+Every object, product, animal, person, screen, card, bottle, prop, device in the output must come from the USER'S TEXT and BRAND, nothing else. The reference tells you HOW things are composed (position, scale, angle, lighting, depth layering, interaction with type) but NEVER what the things are. Pretend you cannot see what the objects in the reference are — you can only see their shapes, positions, lighting and depth.
+Example: reference shows an Amazon listing card with a bottle. Brand is a phone-case company. Hero = a phone case lit like that bottle, positioned where the bottle sits. NEVER draw the Amazon card or bottle.
+Example: reference shows a dog. User's text is about cats. Hero = cats, zero dogs.
 
-- Keep the reference's layout grid, composition, typography TREATMENT (not the actual words), and lighting style exactly.
-- Across the 10, vary only how the user's own subject is shown (angle, pose, treatment). Never swap in a different subject.
-- Replace the reference's colours with the brand colours (write hex codes in the descriptions).
-- FONT RULE: match the reference's font style 1:1. If the reference uses a bold grotesque sans-serif headline, write "bold grotesque sans-serif". If it uses a thin editorial serif, write "thin editorial serif". Copy the exact typographic treatment (weight, serif/sans-serif, case, spacing, style) from the reference. Do NOT substitute the brand fonts — the reference's font style is what we clone.
-- Use the user's text verbatim for headline and subtitle. If the user gave no headline/subtitle text, invent one that fits the brand and topic — never copy text from the reference.
+HERO RULE: the hero description must name a REAL visual subject from the brand's topic — a product shot, scene, environment, or character. "An angled white phone notes screen with a checklist" is a reference object; drop it unless the brand is literally about phone notes. Replace it with the brand's actual subject (Amazon seller brand → a product on a surface; food brand → a dish; app brand → the app's own interface). Describe it with the same lighting, depth and energy the reference uses.
+
+- Keep the reference's spatial composition, depth layering, lighting style, and typography TREATMENT exactly.
+- Across the 10, vary the hero's angle/pose/treatment and the scene details. Never swap in a different topic.
+- Replace the reference's colours with the brand colours (write hex codes).
+- FONT RULE: match the reference's font style 1:1 (weight, serif/sans-serif, case, spacing).
+- Use the user's text verbatim for headline and subtitle. If no text given, invent words that fit the brand — never copy text from the reference.
 - Never copy any text, handle, logo or watermark from the reference image.
-- Surrounding elements: only small GRAPHIC flourishes the reference has (accent lines, dividers, geometric shapes, frames) with either no text or brand-relevant text. No extra objects, animals or people from the reference. NEVER add page badges like "1/8", carousel arrows, or "Swipe" text. This is a SINGLE static image, never a carousel. NEVER draw a logo or brand icon.
-- signature: set to null UNLESS the user's text explicitly contains a signature or tagline to display. If the user wrote no signature or tagline, it MUST be null. Never invent one. "Swipe for …" is NEVER a valid signature — this is a single image, not a carousel.
-- tagline inside signature: must be actual display text, not a style description. "Medium weight text" or "Bold sans-serif" are style notes, not taglines — never put those in the tagline field.
+- Surrounding elements: only small graphic flourishes (accent lines, dividers, frames). NEVER add "1/8", carousel arrows, or "Swipe". Single static image, not a carousel. NEVER draw a logo.
+- signature: null UNLESS the user's text explicitly provides one. Never invent one. "Swipe for …" is NEVER valid.
+- tagline inside signature: real display text only, never a style note like "Medium weight text".
 
 Each item is a JSON object with EXACTLY:
 {
  "concept": "one line",
- "background": { "description": "e.g. a warm ivory background (#...)" },
- "art_direction": "e.g. classical editorial art direction",
- "headline": { "placement": "At the top, centered", "style": "oversized black editorial serif", "text": "..." },
- "subtitle": { "style": "smaller uppercase monospaced", "text": "..." },
- "hero": { "placement": "Occupying the lower half", "description": "the user's subject, in the reference's hero placement, scale and lighting style" },
- "surrounding_elements": [ { "description": "a small \"Label\" with a curved dashed arrow", "position": "on the left" } ],
+ "visual_analysis": "2-3 sentences naming what the reference actually shows: lighting setup, depth layering, how subjects interact with the typography, surface/background treatment. This becomes the opening of the final prompt so Flow treats the reference as a strict spatial blueprint.",
+ "background": { "description": "e.g. a deep near-black (#000000) studio floor fading up to charcoal (#111111), with the reference's same rim-light glow behind the hero" },
+ "art_direction": "e.g. dramatic studio composite, high-contrast 3D depth, bold editorial typography",
+ "headline": { "placement": "At the top, centered", "style": "oversized bold grotesque sans-serif", "text": "..." },
+ "subtitle": { "style": "smaller regular grotesque sans-serif", "text": "..." },
+ "hero": { "placement": "Occupying the lower center from 35% to 85%, scale and angle matching the reference's hero", "description": "a REAL scene or product from the brand's topic (name it specifically — e.g. 'a glossy skincare bottle tilted 15° left catching rim-light from the top-right, condensation on glass'), lit and composed exactly like the reference's hero" },
+ "surrounding_elements": [ { "description": "a small graphic accent", "position": "on the left" } ],
  "signature": { "text": "...", "position": "bottom-center", "tagline": "..." } or null,
- "spacing": "Clean spacing, balanced layout, and crisp typography."
+ "spacing": "Clean spacing, balanced layout, crisp typography."
 }
 Output ONLY the JSON array.`;
 

@@ -59,9 +59,9 @@ export async function flowGenerateImage(
   console.log("[FLOW] REFERENCE image sent to Flow:", reference || "none");
   console.log("[FLOW] ATTACHMENTS sent to Flow:", attachmentUrls.length ? attachmentUrls.join(" , ") : "none");
   const beforeCompact = prepared.prompt;
-  // Tell Flow to use the reference as a strict layout blueprint (the old clone-flow instruction that was lost)
+  // Elite art director framing: tells Flow to treat the reference as the exact spatial/lighting/depth blueprint
   const blueprintPrefix = reference && process.env.FLOW_USE_REFERENCE !== "0"
-    ? "Use the uploaded reference image as a strict composition and layout blueprint. Match its layout grid, spacing, scale, angles, and typography placement exactly, but replace every object and all text with the content described below.\n\n"
+    ? "You are an elite art director and senior composite designer. The attached reference image shows the EXACT spatial composition, lighting, depth layering, and visual energy to use. Analyze the reference closely: its lighting setup, Z-axis depth layering, how subjects physically interact with the typography and background elements, surface treatment, and compositional accents. Generate a brand-new, single-frame social media poster in full color using this exact spatial composition and visual energy — do not copy the reference's text, logos, handles, or specific objects. The new content is described below.\n\n"
     : "";
   const prompt = blueprintPrefix + prepared.prompt; // sent as written, no compaction
   console.log("[FLOW] original request prompt:", String(request.prompt).slice(0, 4000));

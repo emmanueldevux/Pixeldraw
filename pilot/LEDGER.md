@@ -323,3 +323,4 @@ PRJ 2026-12-08 flow.ts: log reference + attachment URLs
 - PRJ OnboardingModal: ColourBox now has editable hex input — click the hex value to type a colour code directly
 - PRJ OnboardingModal: ColourBox hex is now an always-visible input box (type 9DFB50 or #9DFB50, Enter/blur applies, invalid reverts)
 - PRJ OnboardingModal: roomier colour cards (bigger swatch, more padding, bigger hex box, wider gap between cards)
+- PRJ styleFlow: added visual_analysis field per concept (Gemini describes reference's lighting, depth, subject-type interaction), HERO RULE requires real scene/product from brand topic (no more floating text cards), new "elite art director" prefix to Flow
