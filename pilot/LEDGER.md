@@ -313,3 +313,4 @@ PRJ 2026-12-08 flow.ts: log reference + attachment URLs
 - PRJ styleFlow: swipe/carousel signature filter now checks against user's original text — if user wrote "Swipe for the checklist" it stays, only stripped when Gemini invented it
 - PRJ styleFlow: "Swipe" always stripped — single ad, never a carousel; reinforced in SYSTEM prompt too
 - PRJ UI: renamed "Secondary" to "Text" in ProjectSettings color picker to match onboarding and settings pages
+- PRJ UI: moved "Always use this background" checkbox below the colour grid in OnboardingModal

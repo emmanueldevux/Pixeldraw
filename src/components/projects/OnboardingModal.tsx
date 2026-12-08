@@ -531,11 +531,9 @@ function Wizard({ onClose, kindProp, openChat, presetPackId, templateName }: { o
               <ColourBox label="Primary" value={primary} onChange={setPrimary} />
               <ColourBox label="Accent" value={accent} onChange={setAccent} />
               <ColourBox label="Text" value={secondary} onChange={setSecondary} />
-              <div>
-                <ColourBox label="Background" value={background} onChange={setBackground} disabled={!enforceBg} />
-                <label className="mt-1.5 flex items-center gap-1.5 text-[11px] text-gray-500 cursor-pointer"><input type="checkbox" checked={enforceBg} onChange={(e) => setEnforceBg(e.target.checked)} /> Always use this background</label>
-              </div>
+              <ColourBox label="Background" value={background} onChange={setBackground} disabled={!enforceBg} />
             </div>
+            <label className="mt-2 flex items-center gap-1.5 text-[11px] text-gray-500 cursor-pointer"><input type="checkbox" checked={enforceBg} onChange={(e) => setEnforceBg(e.target.checked)} /> Always use this background</label>
           </div>
 
           <div>
