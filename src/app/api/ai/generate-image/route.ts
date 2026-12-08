@@ -29,7 +29,7 @@ async function handlePOST(request: Request) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
 
-    const { prompt, size, style, quality, brandId, productImage, imageProvider } = await request.json();
+    const { prompt, size, style, quality, brandId, productImage, imageProvider, referenceImages, brandName } = await request.json();
     console.log("[IMAGE] 📝 Prompt:", prompt?.slice(0, 80) + "...");
     console.log("[IMAGE] 📐 Size:", size);
 
@@ -87,6 +87,7 @@ async function handlePOST(request: Request) {
           backgroundColor: brand.styleGuide.backgroundColor ?? undefined,
           headingFont: brand.styleGuide.headingFont,
           tone: brand.styleGuide.tone,
+          extraNotes: (brand.styleGuide as unknown as { extraNotes?: string }).extraNotes ?? undefined,
           language: (adv.language as string) || undefined,
           ecommerce: adv.ecommerce,
         };
@@ -107,7 +108,7 @@ async function handlePOST(request: Request) {
 
     if (preferFlow) {
       console.log("[IMAGE] 🚀 Using Nano Banana (flow-worker)...", productImage ? "(with product image)" : "");
-      response = await flowGenerateImage({ prompt, size: imageSize, styleGuide: brandStyleGuide, productImage: productImage || null });
+      response = await flowGenerateImage({ prompt, size: imageSize, styleGuide: brandStyleGuide, productImage: productImage || null, referenceImages: referenceImages || [], brandName: brandName || (brand as any)?.name || null });
     } else if (preferOpenAI && process.env.OPENAI_API_KEY) {
       console.log("[IMAGE] 🚀 Using OpenAI...", productImage ? "(with product image)" : "");
       response = await openaiGenerateImage({

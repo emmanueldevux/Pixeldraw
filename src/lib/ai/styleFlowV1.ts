@@ -192,8 +192,10 @@ export function flattenV1Json(c: Record<string, any>): string {
 
   // ── Closing: hierarchy + negative prompt ──
   const neg = str(c.negative_prompt);
+  const baseNeg = "do not design or generate any logo, do not invent brand marks or icons — the logo will be placed separately";
+  const fullNeg = [baseNeg, neg].filter(Boolean).join(", ");
   const closing = `Clean, legible typography and balanced hierarchy led by the headline, then the hero product, then the supporting elements`;
-  parts.push(neg ? `${closing} — avoiding ${neg}.` : `${closing}.`);
+  parts.push(`${closing} — avoiding ${fullNeg}.`);
 
   return parts.join(" ").trim();
 }

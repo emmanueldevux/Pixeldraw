@@ -8,7 +8,7 @@
 
 "use client";
 
-import { useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
+import { useRef, useState, useEffect, type PointerEvent as ReactPointerEvent } from "react";
 import { Download, Move } from "lucide-react";
 
 export interface CanvasLogoData {
@@ -68,9 +68,15 @@ interface Props {
 
 export default function CanvasLogo({ imageUrl, logo, aspect = "1 / 1", downloadName = "uxlly-post.png" }: Props) {
   const scale = logo ? Math.min(0.5, Math.max(0.05, logo.scale || 0.14)) : 0.14;
-  const startSlot = (logo?.position && SLOTS.includes(logo.position as Slot) ? logo.position : "bottom-right") as Slot;
-  const [slot, setSlot] = useState<Slot>(startSlot);
+  const toSlot = (pos?: string): Slot => (pos && SLOTS.includes(pos as Slot) ? pos : "bottom-right") as Slot;
+  const [slot, setSlot] = useState<Slot>(() => toSlot(logo?.position));
   const [free, setFree] = useState<{ x: number; y: number } | null>(null); // live drag position (logo top-left fraction)
+
+  // Reset slot whenever a new image is generated (logo.position can change with composition)
+  useEffect(() => {
+    setSlot(toSlot(logo?.position));
+    setFree(null);
+  }, [logo?.position]);
   const [exporting, setExporting] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const boxRef = useRef<HTMLDivElement>(null);
