@@ -65,8 +65,17 @@ async function handlePOST(request: Request) {
       });
       if (brand?.logo) {
         logoUrl = brand.logo;
-        logoPosition = (brand.logoPosition as unknown as LogoPosition) || undefined;
         logoScale = brand.logoScale ?? undefined;
+        // Logo position follows composition: if composition says text is bottom-left,
+        // logo goes top-left (above text, same alignment). Falls back to saved logoPosition.
+        const comp = ((brand.styleGuide as unknown as { advancedSettings?: { composition?: string } } | null)?.advancedSettings)?.composition;
+        if (comp && comp !== "auto") {
+          const [, col] = comp === "center" ? ["center", "middle"] : comp.split("-");
+          const logoCol = col === "left" ? "left" : col === "right" ? "right" : "middle";
+          logoPosition = `top-${logoCol}` as LogoPosition;
+        } else {
+          logoPosition = (brand.logoPosition as unknown as LogoPosition) || undefined;
+        }
       }
       if (brand?.styleGuide) {
         const adv = ((brand.styleGuide as unknown as { advancedSettings?: Record<string, unknown> }).advancedSettings) || {};
