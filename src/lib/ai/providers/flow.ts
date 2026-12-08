@@ -59,7 +59,11 @@ export async function flowGenerateImage(
   console.log("[FLOW] REFERENCE image sent to Flow:", reference || "none");
   console.log("[FLOW] ATTACHMENTS sent to Flow:", attachmentUrls.length ? attachmentUrls.join(" , ") : "none");
   const beforeCompact = prepared.prompt;
-  const prompt = prepared.prompt; // sent as written, no compaction
+  // Tell Flow to use the reference as a strict layout blueprint (the old clone-flow instruction that was lost)
+  const blueprintPrefix = reference && process.env.FLOW_USE_REFERENCE !== "0"
+    ? "Use the uploaded reference image as a strict composition and layout blueprint. Match its layout grid, spacing, scale, angles, and typography placement exactly, but replace every object and all text with the content described below.\n\n"
+    : "";
+  const prompt = blueprintPrefix + prepared.prompt; // sent as written, no compaction
   console.log("[FLOW] original request prompt:", String(request.prompt).slice(0, 4000));
   console.log("[FLOW] FINAL prompt sent to Flow (" + prompt.length + " chars):", prompt);
   console.log("[FLOW] prompt:", prepared.structured ? "structured (same as OpenAI)" : "standard brand prompt",

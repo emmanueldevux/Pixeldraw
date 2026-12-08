@@ -309,3 +309,4 @@ PRJ 2026-12-07 geminiText: 503/5xx/timeout now fall through to next Gemini model
 PRJ 2026-12-07 NEW Style Flow (styleFlow.ts) replaces clone flow + prepareForFlow in Flow path; cloneFlow.ts deleted; fixed-order prose, no compaction, no fallback prompt
 PRJ 2026-12-07 styleFlow: hero/objects must come only from the user's text; never carry reference objects
 PRJ 2026-12-08 flow.ts: log reference + attachment URLs
+- PRJ styleFlow: strengthened SUBJECT RULE with concrete examples (reference objects=layout only, never copy what they are); signature must be null unless user provided one; tagline must not be a style note; added post-processing to catch Gemini violations (strip swipe/carousel signatures, strip style-note taglines); added blueprint prefix to Flow prompt ("Use the uploaded reference image as a strict composition and layout blueprint")

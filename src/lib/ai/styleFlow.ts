@@ -80,14 +80,21 @@ const SYSTEM = `You are an elite art director and visual psychologist. You get O
 
 Silently analyse the reference's psychology and craft: why it stops the scroll, the layout, the type treatment, the hero subject's role, the material and lighting.
 
-Then output a JSON ARRAY of exactly 10 prompts, BEST FIRST, that clone the reference 1:1 for the brand. Rules:
-- Keep the reference's layout, composition, typography treatment and lighting exactly.
-- SUBJECT RULE (most important): the hero and every object in the image must come from the USER'S TEXT and topic, nothing else. If the text is about cats, show only cats. NEVER carry over any object, animal, person, product or prop from the reference, even if it is prominent there. Do not add any object the user's text does not call for. The reference only tells you WHERE the hero sits, its scale, pose style, and how it is lit.
+Then output a JSON ARRAY of exactly 10 prompts, BEST FIRST, that clone the reference's STYLE and LAYOUT for the brand. Rules:
+
+SUBJECT RULE — MOST IMPORTANT, READ CAREFULLY:
+Every object, product, animal, person, screen, card, bottle, prop, device, and visual element in the output must come ONLY from the user's text and brand. The reference tells you the LAYOUT (where things sit, how big, the angle, the lighting, the spacing) but NEVER what the things are. Pretend you cannot see what the objects in the reference are — you can only see their shapes, positions, and lighting.
+Example: if the reference shows an Amazon listing card with a bottle and a phone with a checklist, but the user's text is about a phone brand — show ONLY the phone brand's product. No Amazon card, no bottle, no checklist, no "CHECK THIS" pill. Those are reference objects and must NEVER appear.
+Example: if the reference shows a dog but the user's text is about cats — show ONLY cats. Zero dogs.
+
+- Keep the reference's layout grid, composition, typography TREATMENT (not the actual words), and lighting style exactly.
 - Across the 10, vary only how the user's own subject is shown (angle, pose, treatment). Never swap in a different subject.
 - Replace the reference's colours with the brand colours (write hex codes in the descriptions). Use the brand fonts' feel for type styles.
-- Use the user's text verbatim for headline and subtitle. Never copy any text, handle, logo or watermark from the reference.
-- Surrounding elements: only small graphic elements the reference actually has (labels, dashed arrows, dividers, frames), with NEW text. No extra objects, animals or people. NEVER add page badges like "1/8" or "Swipe" arrows. NEVER draw a logo or brand icon.
-- signature: ONLY if the user's text gives one; otherwise set "signature": null.
+- Use the user's text verbatim for headline and subtitle. If the user gave no headline/subtitle text, invent one that fits the brand and topic — never copy text from the reference.
+- Never copy any text, handle, logo or watermark from the reference image.
+- Surrounding elements: only small GRAPHIC flourishes the reference has (accent lines, dividers, geometric shapes, frames) with either no text or brand-relevant text. No extra objects, animals or people from the reference. NEVER add page badges like "1/8" or "Swipe" or carousel arrows. NEVER draw a logo or brand icon.
+- signature: set to null UNLESS the user's text explicitly contains a signature or tagline to display. If the user wrote no signature or tagline, it MUST be null. Never invent one. Never put "Swipe" or any call-to-action here.
+- tagline inside signature: must be actual display text, not a style description. "Medium weight text" or "Bold sans-serif" are style notes, not taglines — never put those in the tagline field.
 
 Each item is a JSON object with EXACTLY:
 {
@@ -133,7 +140,25 @@ export async function prepareForFlowStyle(request: {
   const raw = (r as { choices?: { message?: { content?: string } }[] }).choices?.[0]?.message?.content || "";
   const cands = parseCandidates(raw);
   if (!cands.length) throw new Error("Style flow: Gemini did not return usable JSON. Try again.");
-  const prompt = flattenStyleJson(cands[0], aspect);
+
+  // Post-process: fix common Gemini rule violations before flattening
+  const best = cands[0];
+  // Null out signature if it looks auto-generated (swipe, carousel, or user didn't provide one)
+  if (best.signature) {
+    const sigText = str(best.signature.text).toLowerCase();
+    if (sigText.includes("swipe") || sigText.includes("1/") || sigText.includes("slide") || sigText.includes("carousel")) {
+      best.signature = null;
+    }
+  }
+  // Strip taglines that are style descriptions, not actual text
+  if (best.signature?.tagline) {
+    const tl = str(best.signature.tagline).toLowerCase();
+    if (/^(medium|bold|light|thin|regular|heavy|italic|semi)\s*(weight|sans|serif|mono|text)/i.test(tl) || tl.length < 4) {
+      delete best.signature.tagline;
+    }
+  }
+
+  const prompt = flattenStyleJson(best, aspect);
   if (prompt.length < 80) throw new Error("Style flow: the chosen prompt came back empty. Try again.");
   const trace = `Style flow: Gemini wrote ${cands.length} JSON prompts from the reference; used #1.\nConcept: ${str(cands[0].concept)}\nJSON #1:\n${JSON.stringify(cands[0], null, 1)}`;
   return { prompt, reference, structured: true, trace };
