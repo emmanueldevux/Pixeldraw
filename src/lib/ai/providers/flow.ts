@@ -56,6 +56,8 @@ export async function flowGenerateImage(
   const toCdn = (img: string | null) => (img ? persistDataImage(img, "flow-refs") : Promise.resolve(null));
   const attachmentUrls = await Promise.all(attachments.map((a) => toCdn(a) as Promise<string>));
   const reference = await toCdn(prepared.reference);
+  console.log("[FLOW] REFERENCE image sent to Flow:", reference || "none");
+  console.log("[FLOW] ATTACHMENTS sent to Flow:", attachmentUrls.length ? attachmentUrls.join(" , ") : "none");
   const beforeCompact = prepared.prompt;
   const prompt = prepared.prompt; // sent as written, no compaction
   console.log("[FLOW] original request prompt:", String(request.prompt).slice(0, 4000));

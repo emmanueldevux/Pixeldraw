@@ -308,3 +308,4 @@ PRJ: NEW clone flow (primary image path) — src/lib/ai/cloneFlow.ts: Gemini stu
 PRJ 2026-12-07 geminiText: 503/5xx/timeout now fall through to next Gemini model; 100s timeout for large (clone) calls
 PRJ 2026-12-07 NEW Style Flow (styleFlow.ts) replaces clone flow + prepareForFlow in Flow path; cloneFlow.ts deleted; fixed-order prose, no compaction, no fallback prompt
 PRJ 2026-12-07 styleFlow: hero/objects must come only from the user's text; never carry reference objects
+PRJ 2026-12-08 flow.ts: log reference + attachment URLs
