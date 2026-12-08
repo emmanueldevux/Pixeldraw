@@ -21,7 +21,6 @@ import SizeCards from "@/components/ui/SizeCards";
 import { Chip, FIELD, LButton, LInput, LTextarea } from "@/components/ui/light";
 import { PLATFORM_PRESETS } from "@/lib/platforms";
 import { FONT_OPTIONS } from "@/lib/fonts";
-import type { TemplateReference } from "@/lib/templates";
 import type { PlatformKey } from "@/types";
 
 export type ProjectKind = "ads" | "carousels" | "slideshows" | "thumbnails";
@@ -213,7 +212,7 @@ function Wizard({ onClose, kindProp, openChat, presetPackId, templateName }: { o
 
   const [refs, setRefs] = useState<File[]>([]);
   const [refPreviews, setRefPreviews] = useState<string[]>([]);
-  const [templates, setTemplates] = useState<TemplateReference[]>([]);
+  const [templates, setTemplates] = useState<{ id: string; name: string; publicUrl: string }[]>([]);
   const [templatesLoading, setTemplatesLoading] = useState(true);
   const [notes, setNotes] = useState("");
   const [primary, setPrimary] = useState("#1A1A1A");
@@ -225,9 +224,12 @@ function Wizard({ onClose, kindProp, openChat, presetPackId, templateName }: { o
   const [font, setFont] = useState("Inter");
 
   useEffect(() => {
-    fetch("/api/templates")
+    fetch("/api/design-templates")
       .then((r) => r.json())
-      .then((d) => d.success && setTemplates(d.templates))
+      .then((d) => {
+        const list = (d.templates || []) as { id: string; title?: string; coverImages?: string[] }[];
+        setTemplates(list.filter((t) => t.coverImages?.length).map((t) => ({ id: t.id, name: t.title || "Template", publicUrl: t.coverImages![0] })));
+      })
       .catch(() => {})
       .finally(() => setTemplatesLoading(false));
     // Pre-fill from the sign-up answers.

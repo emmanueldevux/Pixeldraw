@@ -319,3 +319,4 @@ PRJ 2026-12-08 flow.ts: log reference + attachment URLs
 - PRJ styleFlow: FONT RULE — match reference font style 1:1 (weight, serif/sans, case, spacing), don't substitute brand fonts
 - PRJ generate-image: logo position now follows composition — if text is bottom-left, logo goes top-left; if center, logo goes top-middle; falls back to saved logoPosition when composition is "auto"
 - PRJ CanvasLogo: increased logo margin from 4% to 6% for more breathing room between logo and text/edges
+- PRJ OnboardingModal: template picker now fetches from /api/design-templates (the user's real template library) instead of /api/templates (static /public/templates/ files)
