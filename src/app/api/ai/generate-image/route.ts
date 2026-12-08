@@ -108,7 +108,20 @@ async function handlePOST(request: Request) {
 
     if (preferFlow) {
       console.log("[IMAGE] 🚀 Using Nano Banana (flow-worker)...", productImage ? "(with product image)" : "");
-      response = await flowGenerateImage({ prompt, size: imageSize, styleGuide: brandStyleGuide, productImage: productImage || null, referenceImages: referenceImages || [], brandName: brandName || (brand as any)?.name || null });
+      // If the user didn't attach a reference, randomly pick one from the brand's generationPool
+      let resolvedReferences: string[] = referenceImages || [];
+      if (!resolvedReferences.length && brand) {
+        const sg = brand.styleGuide as unknown as { generationPool?: string[]; referenceImages?: string[] } | null;
+        const pool = Array.isArray(sg?.generationPool) && sg!.generationPool!.length
+          ? sg!.generationPool as string[]
+          : Array.isArray(sg?.referenceImages) ? sg!.referenceImages as string[] : [];
+        if (pool.length) {
+          const picked = pool[Math.floor(Math.random() * pool.length)];
+          resolvedReferences = [picked];
+          console.log(`[IMAGE] 🎲 Random reference picked from pool (${pool.length} available):`, picked);
+        }
+      }
+      response = await flowGenerateImage({ prompt, size: imageSize, styleGuide: brandStyleGuide, productImage: productImage || null, referenceImages: resolvedReferences, brandName: brandName || (brand as any)?.name || null });
     } else if (preferOpenAI && process.env.OPENAI_API_KEY) {
       console.log("[IMAGE] 🚀 Using OpenAI...", productImage ? "(with product image)" : "");
       response = await openaiGenerateImage({
