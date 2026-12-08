@@ -278,7 +278,7 @@ export async function prepareForFlowStyleV1(request: {
 
   if (!raw) {
     console.log("[V1] Using Gemini for JSON analysis");
-    const geminiClient = getGeminiTextClient(reference ? "gemini-3.5-flash" : undefined);
+    const geminiClient = getGeminiTextClient(process.env.V1_ANALYSIS_MODEL || "gemini-2.0-flash");
     const geminiRes = await geminiClient.chat.completions.create({
       model: "ignored",
       temperature: 0.75,
