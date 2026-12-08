@@ -89,7 +89,8 @@ Example: if the reference shows a dog but the user's text is about cats — show
 
 - Keep the reference's layout grid, composition, typography TREATMENT (not the actual words), and lighting style exactly.
 - Across the 10, vary only how the user's own subject is shown (angle, pose, treatment). Never swap in a different subject.
-- Replace the reference's colours with the brand colours (write hex codes in the descriptions). Use the brand fonts' feel for type styles.
+- Replace the reference's colours with the brand colours (write hex codes in the descriptions).
+- FONT RULE: match the reference's font style 1:1. If the reference uses a bold grotesque sans-serif headline, write "bold grotesque sans-serif". If it uses a thin editorial serif, write "thin editorial serif". Copy the exact typographic treatment (weight, serif/sans-serif, case, spacing, style) from the reference. Do NOT substitute the brand fonts — the reference's font style is what we clone.
 - Use the user's text verbatim for headline and subtitle. If the user gave no headline/subtitle text, invent one that fits the brand and topic — never copy text from the reference.
 - Never copy any text, handle, logo or watermark from the reference image.
 - Surrounding elements: only small GRAPHIC flourishes the reference has (accent lines, dividers, geometric shapes, frames) with either no text or brand-relevant text. No extra objects, animals or people from the reference. NEVER add page badges like "1/8", carousel arrows, or "Swipe" text. This is a SINGLE static image, never a carousel. NEVER draw a logo or brand icon.

@@ -316,3 +316,4 @@ PRJ 2026-12-08 flow.ts: log reference + attachment URLs
 - PRJ UI: moved "Always use this background" checkbox below the colour grid in OnboardingModal
 - PRJ UI: renamed "Pick a style you like" to "Pick a template" in OnboardingModal
 - PRJ UI: moved Offers section to the bottom of ProjectSettings
+- PRJ styleFlow: FONT RULE — match reference font style 1:1 (weight, serif/sans, case, spacing), don't substitute brand fonts
