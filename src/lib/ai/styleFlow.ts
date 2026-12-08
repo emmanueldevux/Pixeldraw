@@ -92,8 +92,8 @@ Example: if the reference shows a dog but the user's text is about cats — show
 - Replace the reference's colours with the brand colours (write hex codes in the descriptions). Use the brand fonts' feel for type styles.
 - Use the user's text verbatim for headline and subtitle. If the user gave no headline/subtitle text, invent one that fits the brand and topic — never copy text from the reference.
 - Never copy any text, handle, logo or watermark from the reference image.
-- Surrounding elements: only small GRAPHIC flourishes the reference has (accent lines, dividers, geometric shapes, frames) with either no text or brand-relevant text. No extra objects, animals or people from the reference. NEVER add page badges like "1/8" or "Swipe" or carousel arrows. NEVER draw a logo or brand icon.
-- signature: set to null UNLESS the user's text explicitly contains a signature or tagline to display. If the user wrote no signature or tagline, it MUST be null. Never invent one. Never put "Swipe" or any call-to-action here.
+- Surrounding elements: only small GRAPHIC flourishes the reference has (accent lines, dividers, geometric shapes, frames) with either no text or brand-relevant text. No extra objects, animals or people from the reference. NEVER add page badges like "1/8", carousel arrows, or "Swipe" text. This is a SINGLE static image, never a carousel. NEVER draw a logo or brand icon.
+- signature: set to null UNLESS the user's text explicitly contains a signature or tagline to display. If the user wrote no signature or tagline, it MUST be null. Never invent one. "Swipe for …" is NEVER a valid signature — this is a single image, not a carousel.
 - tagline inside signature: must be actual display text, not a style description. "Medium weight text" or "Bold sans-serif" are style notes, not taglines — never put those in the tagline field.
 
 Each item is a JSON object with EXACTLY:
@@ -143,14 +143,10 @@ export async function prepareForFlowStyle(request: {
 
   // Post-process: fix common Gemini rule violations before flattening
   const best = cands[0];
-  const userTextLower = request.prompt.toLowerCase();
-  // Null out signature if Gemini invented carousel/swipe text that the user didn't write
+  // Always strip "swipe", "1/", "slide", "carousel" from signature — this is a single ad, never a carousel
   if (best.signature) {
     const sigText = str(best.signature.text).toLowerCase();
-    const badWords = ["swipe", "1/", "slide", "carousel"];
-    const hasBadWord = badWords.some((w) => sigText.includes(w));
-    const userWroteIt = badWords.some((w) => sigText.includes(w) && userTextLower.includes(w));
-    if (hasBadWord && !userWroteIt) {
+    if (sigText.includes("swipe") || sigText.includes("1/") || sigText.includes("slide") || sigText.includes("carousel")) {
       best.signature = null;
     }
   }
