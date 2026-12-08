@@ -45,6 +45,7 @@ const SKELETON = `{
   "before_card": "--",
   "after_card": "--",
   "style": "--",
+  "font": "--",
   "reference_priority": "--",
   "negative_prompt": "--"
 }`;
@@ -230,6 +231,7 @@ export async function prepareForFlowStyleV1(request: {
     "Bad: \"Circular ring behind product.\" Good: \"A thick oversized circular ring extends beyond the top-right and lower-right canvas edges, sitting behind the hero product to create depth and frame the composition.\"",
     "CRITICAL — HERO RENDER STYLE: Study the reference image closely. If the hero product is a photorealistic photo or 3D render, set hero.render to 'Photorealistic premium studio product rendering, preserving exact brand identity, colors, geometry, proportions, and material textures'. If it is a flat vector illustration, set it to 'Flat vector illustration with crisp clean shapes'. Do NOT default to illustration if the reference shows real product photography.",
     "CRITICAL — STYLE FIELD: The style field must describe the exact visual treatment you see in the reference — 'luxury editorial product advertising', 'flat vector infographic', 'dark tech SaaS', etc. Clone it, don't invent it.",
+    "CRITICAL — FONT FIELD: Look at the typography in the reference image. Identify the exact font family used for the headline — e.g. 'Montserrat', 'Nunito', 'Inter', 'Bebas Neue', 'Playfair Display'. Write just the font name in the font field. This font must be used throughout the design.",
   ].join("\n");
 
   // V1 does reference image analysis — use the stronger model (not lite) so it
