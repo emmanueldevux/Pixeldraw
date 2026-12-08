@@ -225,6 +225,9 @@ export async function prepareForFlowStyleV1(request: {
     "",
     "Return a JSON array of exactly 5 filled concepts, best first.",
     "Replace every \"--\" with real content. Output ONLY the JSON array.",
+    "IMPORTANT: Write each field value as a full, rich descriptive sentence — the way a senior art director briefs a designer.",
+    "These field values are joined directly into the final image prompt, so be specific: include exact positions, materials, lighting quality, shadow type, how elements bleed off edges, card angles, arrow details, sparkle style.",
+    "Bad: \"Circular ring behind product.\" Good: \"A thick oversized circular ring extends beyond the top-right and lower-right canvas edges, sitting behind the hero product to create depth and frame the composition.\"",
   ].join("\n");
 
   const client = getGeminiTextClient();
