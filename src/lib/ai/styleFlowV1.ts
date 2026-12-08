@@ -13,6 +13,7 @@
 
 import type { StyleGuideData } from "@/types";
 import { getGeminiTextClient } from "./providers/geminiText";
+import { getClient as getOpenAIClient } from "./providers/openai";
 import type { PreparedFlow } from "./styleFlow";
 
 export type { PreparedFlow };
@@ -248,10 +249,7 @@ export async function prepareForFlowStyleV1(request: {
     "BEFORE_CARD / AFTER_CARD: Describe the actual card content and visual difference specifically.",
   ].join("\n");
 
-  // V1 does reference image analysis — use the stronger model (not lite) so it
-  // correctly reads render style (photorealistic vs flat vector) from the reference.
-  const client = getGeminiTextClient(reference ? "gemini-3.5-flash" : undefined);
-
+  // V1 JSON analysis: try GPT-4o first (reliable vision + JSON), fall back to Gemini.
   const userContent: any = reference
     ? [
         { type: "text", text: userPrompt },
@@ -259,16 +257,39 @@ export async function prepareForFlowStyleV1(request: {
       ]
     : userPrompt;
 
-  const r = await client.chat.completions.create({
-    model: "ignored",
-    temperature: 0.75,
-    max_tokens: 8192,
-    messages: [{ role: "user", content: userContent }],
-  } as unknown as Parameters<typeof client.chat.completions.create>[0]);
+  let raw = "";
+  const openaiKey = process.env.OPENAI_API_KEY;
+  if (openaiKey) {
+    try {
+      const oai = getOpenAIClient();
+      const model = process.env.V1_ANALYSIS_MODEL || "gpt-4o";
+      console.log(`[V1] Using OpenAI ${model} for JSON analysis`);
+      const oaiRes = await oai.chat.completions.create({
+        model,
+        temperature: 0.75,
+        max_tokens: 8192,
+        messages: [{ role: "user", content: userContent }],
+      });
+      raw = oaiRes.choices?.[0]?.message?.content || "";
+    } catch (err: any) {
+      console.error("[V1] OpenAI failed, falling back to Gemini:", err?.message || err);
+    }
+  }
 
-  const raw = (r as { choices?: { message?: { content?: string } }[] }).choices?.[0]?.message?.content || "";
-  if (!raw) console.error("[V1] Gemini returned empty response");
-  else console.log("[V1] Gemini raw response (first 500 chars):", raw.slice(0, 500));
+  if (!raw) {
+    console.log("[V1] Using Gemini for JSON analysis");
+    const geminiClient = getGeminiTextClient(reference ? "gemini-3.5-flash" : undefined);
+    const geminiRes = await geminiClient.chat.completions.create({
+      model: "ignored",
+      temperature: 0.75,
+      max_tokens: 8192,
+      messages: [{ role: "user", content: userContent }],
+    } as unknown as Parameters<typeof geminiClient.chat.completions.create>[0]);
+    raw = (geminiRes as { choices?: { message?: { content?: string } }[] }).choices?.[0]?.message?.content || "";
+  }
+
+  if (!raw) console.error("[V1] Both OpenAI and Gemini returned empty response");
+  else console.log("[V1] Raw response (first 500 chars):", raw.slice(0, 500));
   const cands = parseCandidates(raw);
   if (!cands.length) throw new Error("Style flow V1: Gemini did not return usable JSON. Try again.");
 
