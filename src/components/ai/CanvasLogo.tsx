@@ -20,7 +20,7 @@ export interface CanvasLogoData {
 type Slot = "top-left" | "top-middle" | "top-right" | "center" | "bottom-left" | "bottom-middle" | "bottom-right";
 
 const SLOTS: Slot[] = ["top-left", "top-middle", "top-right", "center", "bottom-left", "bottom-middle", "bottom-right"];
-const MARGIN = 0.04;
+const MARGIN = 0.06;
 
 // Top-left fraction of the logo box for a slot, given logo size s (fraction of width).
 function slotOrigin(slot: Slot, s: number): { x: number; y: number } {
