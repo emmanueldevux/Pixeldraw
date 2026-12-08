@@ -322,3 +322,4 @@ PRJ 2026-12-08 flow.ts: log reference + attachment URLs
 - PRJ OnboardingModal: template picker now fetches from /api/design-templates (the user's real template library) instead of /api/templates (static /public/templates/ files)
 - PRJ OnboardingModal: ColourBox now has editable hex input — click the hex value to type a colour code directly
 - PRJ OnboardingModal: ColourBox hex is now an always-visible input box (type 9DFB50 or #9DFB50, Enter/blur applies, invalid reverts)
+- PRJ OnboardingModal: roomier colour cards (bigger swatch, more padding, bigger hex box, wider gap between cards)

@@ -142,14 +142,14 @@ function ColourBox({ label, value, onChange, disabled }: { label: string; value:
     else setDraft(value); // not a valid colour: put the old one back
   };
   return (
-    <div className="flex items-center gap-2.5 rounded-xl border border-gray-200 px-3 py-1.5 min-h-12">
+    <div className="flex items-center gap-4 rounded-2xl border border-gray-200 px-4 py-3.5 min-h-[76px]">
       <label className="flex-shrink-0">
-        <input type="color" value={value} disabled={disabled} onChange={(e) => onChange(e.target.value)} className="w-7 h-7 rounded-md border-0 bg-transparent cursor-pointer disabled:opacity-40" />
+        <input type="color" value={value} disabled={disabled} onChange={(e) => onChange(e.target.value)} className="w-10 h-10 rounded-lg border-0 bg-transparent cursor-pointer disabled:opacity-40" />
       </label>
       <span className="min-w-0">
-        <span className="block text-[12px] font-semibold text-gray-800 leading-tight">{label}</span>
+        <span className="block text-[13px] font-semibold text-gray-800 leading-tight">{label}</span>
         {disabled ? (
-          <span className="block text-[11px] text-gray-400 font-mono leading-tight">AI decides</span>
+          <span className="mt-1.5 block text-xs text-gray-400 font-mono leading-tight">AI decides</span>
         ) : (
           <input
             type="text"
@@ -162,7 +162,7 @@ function ColourBox({ label, value, onChange, disabled }: { label: string; value:
             maxLength={7}
             placeholder="#9DFB50"
             aria-label={`${label} hex colour`}
-            className="mt-0.5 block w-24 rounded-md border border-gray-200 bg-white px-1.5 py-0.5 text-[11px] font-mono uppercase text-gray-700 outline-none focus:border-gray-900"
+            className="mt-1.5 block w-28 rounded-lg border border-gray-200 bg-white px-2.5 py-1.5 text-xs font-mono uppercase text-gray-700 outline-none focus:border-gray-900"
           />
         )}
       </span>
@@ -555,7 +555,7 @@ function Wizard({ onClose, kindProp, openChat, presetPackId, templateName }: { o
         <div className="space-y-6">
           <div>
             <p className="mb-2 text-sm font-semibold text-gray-800">Brand colours</p>
-            <div className="grid grid-cols-2 gap-2.5">
+            <div className="grid grid-cols-2 gap-4">
               <ColourBox label="Primary" value={primary} onChange={setPrimary} />
               <ColourBox label="Accent" value={accent} onChange={setAccent} />
               <ColourBox label="Text" value={secondary} onChange={setSecondary} />
