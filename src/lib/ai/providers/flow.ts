@@ -8,6 +8,7 @@
 import type { ImageGenerationRequest, ImageGenerationResponse } from "@/types";
 import type { StyleGuideData } from "@/types";
 import { prepareForFlowStyle } from "@/lib/ai/styleFlow";
+import { prepareForFlowStyleV1 } from "@/lib/ai/styleFlowV1";
 import { persistDataImage } from "@/lib/storage";
 
 /** Thrown instead of submitting when FLOW_MANUAL=1: carries everything needed to run the job by hand in Flow. */
@@ -35,16 +36,22 @@ export async function flowGenerateImage(
   const token = process.env.FLOW_WORKER_TOKEN;
   if (!base || !token) throw new Error("Nano Banana is not configured (FLOW_WORKER_URL / FLOW_WORKER_TOKEN)");
 
-  // The one prompt path: Style Flow (reference -> 10 JSON prompts -> best one flattened to prose).
-  const prepared = await prepareForFlowStyle({
+  // Flow version: STYLE_FLOW_VERSION=1 (default) or 2.
+  // Flow 1: "Analyze psychology + 10 JSON" — simpler prompt, best results.
+  // Flow 2: elaborate SYSTEM prompt with HERO RULE and visual_analysis.
+  const flowVersion = process.env.STYLE_FLOW_VERSION === "2" ? 2 : 1;
+  const sharedArgs = {
     prompt: request.prompt,
     size: request.size,
     referenceImages: request.referenceImages,
     styleGuide: request.styleGuide,
     platform: request.platform,
     brandName: request.brandName,
-  });
-  console.log("[FLOW] prompt built by: STYLE FLOW");
+  };
+  const prepared = flowVersion === 2
+    ? await prepareForFlowStyle(sharedArgs)
+    : await prepareForFlowStyleV1(sharedArgs);
+  console.log(`[FLOW] prompt built by: STYLE FLOW V${flowVersion}`);
 
   // Attachments (the product photo and any others) are a different thing from the single style reference.
   const maxAttachments = Math.max(1, Number(process.env.FLOW_MAX_ATTACHMENTS || 3));
