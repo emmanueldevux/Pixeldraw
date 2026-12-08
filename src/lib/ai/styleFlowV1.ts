@@ -67,7 +67,7 @@ function brandContext(sg: Partial<StyleGuideData> | null | undefined, brandName?
   if (sg?.secondaryColor) lines.push(`Text color: ${sg.secondaryColor}`);
   if (sg?.accentColor) lines.push(`Accent color: ${sg.accentColor}`);
   if (sg?.backgroundColor) lines.push(`Background color: ${sg.backgroundColor}`);
-  if (sg?.headingFont) lines.push(`Heading font: ${sg.headingFont}`);
+  // Font intentionally excluded — Gemini reads it from the reference image
   if (sg?.language) lines.push(`Language: ${sg.language}`);
   const e = sg?.ecommerce;
   if (e?.enabled && (e.productName || e.productDescription))
@@ -263,7 +263,7 @@ export async function prepareForFlowStyleV1(request: {
   if (sg?.accentColor) best.accent = sg.accentColor;
   if (sg?.primaryColor) best.primary_color = sg.primaryColor;
   if (sg?.secondaryColor) best.text_color = sg.secondaryColor;
-  if (sg?.headingFont) best.font = sg.headingFont;
+  // Font not overridden — Gemini identifies it from the reference image
 
   // Override with exact ad text from user's prompt
   const adFields = parseAdFields(request.prompt);
