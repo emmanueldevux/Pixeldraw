@@ -134,7 +134,7 @@ export async function prepareForFlowStyle(request: {
   const r = await client.chat.completions.create({
     model: "ignored",
     temperature: 0.8,
-    max_tokens: 8000,
+    max_tokens: 4000,
     messages: [
       { role: "system", content: SYSTEM },
       { role: "user", content: [

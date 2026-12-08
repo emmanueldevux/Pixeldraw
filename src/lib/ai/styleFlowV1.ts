@@ -216,14 +216,14 @@ export async function prepareForFlowStyleV1(request: {
 
   // ── The proven Gemini prompt ──────────────────────────────────────────
   const userPrompt = [
-    `Analyze the psychology + create 10 JSON prompts that clone this image 1:1 for [${desc}].`,
+    `Analyze the psychology + create 5 JSON prompts that clone this image 1:1 for [${desc}].`,
     `Add the JSON prompt to the template:`,
     SKELETON,
     "",
     ...(ctx ? [`Brand context (use these colors and details):\n${ctx}`, ""] : []),
     `Ad request (use this exact copy):\n${request.prompt}`,
     "",
-    "Return a JSON array of exactly 10 filled concepts, best first.",
+    "Return a JSON array of exactly 5 filled concepts, best first.",
     "Replace every \"--\" with real content. Output ONLY the JSON array.",
   ].join("\n");
 
@@ -239,7 +239,7 @@ export async function prepareForFlowStyleV1(request: {
   const r = await client.chat.completions.create({
     model: "ignored",
     temperature: 0.75,
-    max_tokens: 8000,
+    max_tokens: 4000,
     messages: [{ role: "user", content: userContent }],
   } as unknown as Parameters<typeof client.chat.completions.create>[0]);
 

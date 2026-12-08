@@ -73,7 +73,7 @@ export function getGeminiTextClient() {
             ...(withThinking ? { thinkingConfig: { thinkingBudget: 0 } } : {}),
           },
         }),
-        signal: AbortSignal.timeout((body.max_tokens || 0) > 4000 ? 100_000 : 45_000),
+        signal: AbortSignal.timeout((body.max_tokens || 0) > 4000 ? 180_000 : 60_000),
       });
 
     const order = workingModel ? [workingModel, ...candidates.filter((m) => m !== workingModel)] : candidates;
