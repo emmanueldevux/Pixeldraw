@@ -1,10 +1,14 @@
 // ============================================================
 // MakeSocial — Style Flow V1 (the psychology clone flow)
-// 1. Gemini sees the reference image + "Analyze the psychology + create 10 JSON prompts
-//    that clone this image 1:1 for [brand]."
-// 2. We take JSON #1, flatten it to prose (dejson it), and send to Flow.
-// 3. FLOW1_ATTACH_REFERENCE=true sends the reference to the Flow worker too.
-//    Default: false — Gemini uses the reference but Flow does not receive it.
+//
+// 1. Build a one-line brand description from brand settings.
+// 2. Send to Gemini: "Analyze the psychology + create 10 JSON prompts
+//    that clone this image 1:1 for [brand description]. Fill this template: {...}"
+//    — Gemini gets the exact JSON skeleton so it knows exactly how to structure output.
+// 3. Take JSON #1, inject real brand colors + exact ad text from the user's prompt.
+// 4. Flatten to a long, detailed paragraph (matches the proven prose style).
+// 5. Send prose to Flow worker.
+//    FLOW1_ATTACH_REFERENCE=true → also send reference to Flow. Default: false.
 // ============================================================
 
 import type { StyleGuideData } from "@/types";
@@ -13,25 +17,81 @@ import type { PreparedFlow } from "./styleFlow";
 
 export type { PreparedFlow };
 
-function brandBlock(sg: Partial<StyleGuideData> | null | undefined, brandName?: string | null): string {
+// ── JSON skeleton — Gemini fills every "--" with real content ──────────────
+const SKELETON = `{
+  "title": "--",
+  "reference_image": "--",
+  "canvas": "--",
+  "product": "--",
+  "headline": "--",
+  "eyebrow": "--",
+  "subtitle": "--",
+  "background": "--",
+  "accent": "--",
+  "hero": {
+    "position": "--",
+    "size": "--",
+    "render": "--",
+    "lighting": "--",
+    "shadow": "--"
+  },
+  "composition": {
+    "headline": "--",
+    "arc": "--",
+    "comparison": "--",
+    "eyebrow": "--",
+    "footer": "--"
+  },
+  "before_card": "--",
+  "after_card": "--",
+  "style": "--",
+  "reference_priority": "--",
+  "negative_prompt": "--"
+}`;
+
+// ── Build a short brand description for the first line ────────────────────
+function brandDescription(sg: Partial<StyleGuideData> | null | undefined, brandName?: string | null): string {
+  const name = brandName || "this brand";
+  const about = sg?.extraNotes?.slice(0, 200).trim() || sg?.tone?.trim() || "";
+  const product = sg?.ecommerce?.productName?.trim() || "";
+  const topic = [product, about].filter(Boolean).join(" — ").slice(0, 200);
+  return topic ? `${name} — ${topic}` : name;
+}
+
+// ── Build a compact brand block so Gemini knows colors to use ─────────────
+function brandContext(sg: Partial<StyleGuideData> | null | undefined, brandName?: string | null): string {
   const lines: string[] = [];
   if (brandName) lines.push(`Brand: ${brandName}`);
-  if (sg) {
-    if (sg.primaryColor) lines.push(`Primary color: ${sg.primaryColor}`);
-    if (sg.secondaryColor) lines.push(`Text color: ${sg.secondaryColor}`);
-    if (sg.accentColor) lines.push(`Accent color: ${sg.accentColor}`);
-    if (sg.backgroundColor) lines.push(`Background color: ${sg.backgroundColor}`);
-    if (sg.headingFont) lines.push(`Heading font: ${sg.headingFont}`);
-    if (sg.tone) lines.push(`Brand tone: ${sg.tone}`);
-    if (sg.extraNotes) lines.push(`About the brand: ${sg.extraNotes.slice(0, 600)}`);
-    const e = sg.ecommerce;
-    if (e?.enabled && (e.productName || e.productDescription))
-      lines.push(`Product: ${[e.productName, e.productDescription].filter(Boolean).join(" — ")}`);
-    if (sg.language) lines.push(`Language: ${sg.language}`);
-  }
+  if (sg?.primaryColor) lines.push(`Primary color: ${sg.primaryColor}`);
+  if (sg?.secondaryColor) lines.push(`Text color: ${sg.secondaryColor}`);
+  if (sg?.accentColor) lines.push(`Accent color: ${sg.accentColor}`);
+  if (sg?.backgroundColor) lines.push(`Background color: ${sg.backgroundColor}`);
+  if (sg?.headingFont) lines.push(`Heading font: ${sg.headingFont}`);
+  if (sg?.language) lines.push(`Language: ${sg.language}`);
+  const e = sg?.ecommerce;
+  if (e?.enabled && (e.productName || e.productDescription))
+    lines.push(`Product: ${[e.productName, e.productDescription].filter(Boolean).join(" — ")}`);
   return lines.join("\n");
 }
 
+// ── Parse Tag / Headline / Subline / accent words from ad prompt ──────────
+function parseAdFields(prompt: string) {
+  const lines = prompt.split("\n");
+  const get = (key: string) => {
+    const line = lines.find((l) => new RegExp(`^\\s*${key}\\s*:`, "i").test(l));
+    return line ? line.replace(new RegExp(`^\\s*${key}\\s*:\\s*`, "i"), "").trim() : undefined;
+  };
+  const tag = get("tag") || get("eyebrow");
+  const headline = get("headline");
+  const subline = get("subline") || get("subtitle") || get("sub");
+  const accentMatch =
+    prompt.match(/\(?\s*accent\s+["']([^"']+)["']\s*\)?/i) ||
+    prompt.match(/accent\s*:\s*["']([^"']+)["']/i);
+  const accentWords = accentMatch ? [accentMatch[1]] : undefined;
+  return { tag, headline, subline, accentWords };
+}
+
+// ── JSON parser ───────────────────────────────────────────────────────────
 function parseCandidates(raw: string): Record<string, any>[] {
   let s = raw.trim().replace(/^```(?:json)?/i, "").replace(/```$/i, "").trim();
   const a = s.indexOf("["), b = s.lastIndexOf("]");
@@ -41,7 +101,6 @@ function parseCandidates(raw: string): Record<string, any>[] {
       if (Array.isArray(p)) return p.filter((x) => x && typeof x === "object");
     } catch { /* fall through */ }
   }
-  // Single object fallback
   const oa = s.indexOf("{"), ob = s.lastIndexOf("}");
   if (oa !== -1 && ob > oa) {
     try { return [JSON.parse(s.slice(oa, ob + 1))]; } catch { /* fall through */ }
@@ -51,136 +110,92 @@ function parseCandidates(raw: string): Record<string, any>[] {
 
 const str = (v: unknown): string => (typeof v === "string" ? v.trim() : "");
 
-/**
- * Flatten the V1 JSON (product-description style) to natural prose.
- * This is the "dejson" step — takes whatever structured JSON Gemini returns and
- * converts each field to sentences Flow can act on.
- */
-export function flattenV1Json(c: Record<string, any>, aspect?: string): string {
+// ── Flatten JSON → long detailed prose (matches proven paragraph style) ───
+export function flattenV1Json(c: Record<string, any>): string {
   const parts: string[] = [];
-
-  // Canvas / aspect
-  const canvas = str(c.canvas) || (aspect ? aspect : "");
   const bg = str(c.background);
   const accent = str(c.accent);
+  const textColor = str(c.text_color);
+  const canvas = str(c.canvas);
   const style = str(c.style);
   const title = str(c.title) || str(c.headline);
+  const product = str(c.product);
+  const eyebrow = str(c.eyebrow);
+  const headline = str(c.headline);
+  const subtitle = str(c.subtitle);
+  const accentWords: string[] = Array.isArray(c.accent_words) ? c.accent_words : c.accent_words ? [str(c.accent_words)] : [];
+  const hero = c.hero && typeof c.hero === "object" ? c.hero : {};
+  const comp = c.composition && typeof c.composition === "object" ? c.composition : {};
 
-  // Opening sentence: size + background + style
-  const opener = [
-    canvas && `A ${canvas} poster`,
-    bg && `on ${bg} background`,
-    accent && `with ${accent} accents`,
-    style && `styled as ${style}`,
-  ].filter(Boolean).join(", ");
-  if (opener) parts.push(opener + ".");
+  // ── Opening: canvas + background + typography + accent + style ──
+  const bgDesc = bg ? `${bg} background` : "a light background";
+  const typographyDesc = textColor ? `${textColor} typography` : "dark typography";
+  const accentDesc = accent ? `${accent} accents` : "vivid accents";
+  const canvasDesc = canvas ? `${canvas} ` : "";
+  const styleDesc = style ? `, styled as ${style}` : "";
+  parts.push(`A premium ${canvasDesc}${title ? title.toLowerCase() + " " : ""}poster on a ${bgDesc} with ${typographyDesc} and ${accentDesc}${styleDesc}.`);
 
-  // Eyebrow / tag
-  if (c.eyebrow) parts.push(`Eyebrow: "${str(c.eyebrow)}".`);
+  // ── Font ──
+  if (c.font) parts.push(`Typography uses ${str(c.font)}.`);
 
-  // Headline + subtitle
-  if (c.headline || title) {
-    let h = `Headline: "${str(c.headline) || title}"`;
-    if (c.subtitle) h += `. Subtitle: "${str(c.subtitle)}"`;
-    parts.push(h + ".");
+  // ── Eyebrow / sparkle ──
+  if (eyebrow && str(comp.eyebrow)) {
+    parts.push(`${str(comp.eyebrow)}, reading "${eyebrow}"${accentWords.length ? `, with "${accentWords.join(", ")}" highlighted in ${accent || "accent color"}` : ""}.`);
+  } else if (eyebrow) {
+    parts.push(`An eyebrow label reads "${eyebrow}"${accentWords.length ? `, with "${accentWords.join(", ")}" highlighted in ${accent || "accent color"}` : ""}.`);
   }
 
-  // Brand colors (guaranteed from post-process override)
-  const extraColors: string[] = [];
-  if (c.primary_color) extraColors.push(`primary ${str(c.primary_color)}`);
-  if (c.text_color) extraColors.push(`text ${str(c.text_color)}`);
-  if (extraColors.length) parts.push(`Brand colors: ${extraColors.join(", ")}.`);
-  if (c.font) parts.push(`Font style: ${str(c.font)}.`);
-
-  // Accent words / highlighted text
-  if (c.accent_words) {
-    const aw = Array.isArray(c.accent_words) ? c.accent_words.join(", ") : str(c.accent_words);
-    if (aw) parts.push(`Highlight in accent color (${str(c.accent) || "accent"}): "${aw}".`);
+  // ── Headline + subtitle ──
+  if (headline && str(comp.headline)) {
+    let s = `${str(comp.headline)}, a ${str(hero.render) ? "bold" : "large oversized"} headline reads "${headline}"`;
+    if (accentWords.length) s += `, with "${accentWords.join(", ")}" highlighted in ${accent || "accent color"} and the remaining words in ${textColor || "black"}`;
+    if (subtitle) s += `, paired beneath it with a smaller subtitle reading "${subtitle}"`;
+    parts.push(s + ".");
+  } else if (headline) {
+    let s = `The headline reads "${headline}"`;
+    if (subtitle) s += ` with subtitle "${subtitle}"`;
+    parts.push(s + ".");
   }
 
-  // Hero product
-  const hero = c.hero;
-  if (hero && typeof hero === "object") {
-    const heroParts = [
-      hero.position && `Position: ${str(hero.position)}`,
-      hero.size && `size ${str(hero.size)}`,
-      hero.render ? str(hero.render) : (hero.description ? str(hero.description) : ""),
-      hero.lighting && `Lighting: ${str(hero.lighting)}`,
-      hero.shadow && `shadow: ${str(hero.shadow)}`,
-    ].filter(Boolean);
-    if (heroParts.length) parts.push(`Hero: ${heroParts.join(". ")}.`);
-  } else if (typeof hero === "string" && hero) {
-    parts.push(`Hero: ${hero}.`);
+  // ── Hero product ──
+  if (product || str(hero.render)) {
+    const heroPos = str(hero.position) || "Occupying the right half";
+    const heroSize = str(hero.size) ? `${hero.size}, ` : "";
+    const heroRender = str(hero.render) || "photorealistic rendering";
+    const heroLighting = str(hero.lighting);
+    const heroShadow = str(hero.shadow);
+    let s = `${heroPos} as the dominant visual element is ${heroSize}${heroRender}`;
+    if (product) s += ` of ${product}`;
+    if (heroLighting || heroShadow) s += ` under ${[heroLighting, heroShadow].filter(Boolean).join(" with a ")}`;
+    parts.push(s + ".");
   }
 
-  // Composition elements (each key becomes a sentence)
-  const comp = c.composition;
-  if (comp && typeof comp === "object") {
-    const compParts = Object.entries(comp)
-      .map(([k, v]) => typeof v === "string" && v.trim() ? `${k}: ${v.trim()}` : "")
-      .filter(Boolean);
-    if (compParts.length) parts.push(`Composition — ${compParts.join(". ")}.`);
+  // ── Composition details: arc, comparison, footer ──
+  if (str(comp.arc)) parts.push(`Behind the hero product, ${str(comp.arc)}.`);
+  if (str(comp.comparison)) {
+    let s = `${str(comp.comparison)}`;
+    if (c.before_card || c.after_card) {
+      s += `: a "BEFORE" version showing ${str(c.before_card) || "a basic listing"}, paired with an "AFTER" version showing ${str(c.after_card) || "an enhanced listing"}`;
+    }
+    parts.push(s + ".");
+  } else {
+    if (c.before_card) parts.push(`Before: ${str(c.before_card)}.`);
+    if (c.after_card) parts.push(`After: ${str(c.after_card)}.`);
   }
+  if (str(comp.footer)) parts.push(`${str(comp.footer)}.`);
 
-  // Before / After cards (ecommerce specific)
-  if (c.before_card) parts.push(`Before card: ${str(c.before_card)}.`);
-  if (c.after_card) parts.push(`After card: ${str(c.after_card)}.`);
+  // ── Reference priority / visual fidelity ──
+  if (c.reference_priority) parts.push(`${str(c.reference_priority)}.`);
 
-  // Palette / colors if separate from background
-  if (c.palette && typeof c.palette === "object") {
-    const pal = Object.entries(c.palette).map(([k, v]) => `${k}: ${v}`).join(", ");
-    if (pal) parts.push(`Palette — ${pal}.`);
-  }
-
-  // Lighting / depth / art direction if top-level
-  if (c.lighting) parts.push(`Lighting: ${str(c.lighting)}.`);
-  if (c.depth) parts.push(`Depth: ${str(c.depth)}.`);
-  if (c.art_direction) parts.push(`Art direction: ${str(c.art_direction)}.`);
-
-  // Surrounding elements
-  if (Array.isArray(c.surrounding_elements) && c.surrounding_elements.length) {
-    const els = c.surrounding_elements.map((e: any) =>
-      typeof e === "string" ? e : [str(e?.description), str(e?.position)].filter(Boolean).join(" at ")
-    ).filter(Boolean);
-    if (els.length) parts.push(`Details: ${els.join("; ")}.`);
-  }
-
-  // Signature
-  if (c.signature?.text) {
-    parts.push(`Signature: "${str(c.signature.text)}"${c.signature.tagline ? ` — "${str(c.signature.tagline)}"` : ""}.`);
-  }
-
-  // Reference priority
-  if (c.reference_priority) parts.push(str(c.reference_priority) + ".");
-
-  // Spacing / layout
-  if (c.spacing) parts.push(str(c.spacing) + ".");
-
-  // Negative prompt
-  if (c.negative_prompt) parts.push(`Avoid: ${str(c.negative_prompt)}.`);
+  // ── Closing: hierarchy + negative prompt ──
+  const neg = str(c.negative_prompt);
+  const closing = `Clean, legible typography and balanced hierarchy led by the headline, then the hero product, then the supporting elements`;
+  parts.push(neg ? `${closing} — avoiding ${neg}.` : `${closing}.`);
 
   return parts.join(" ").trim();
 }
 
-/** Parse Tag/Headline/Subline/Accent from the user's ad request text. */
-function parseAdFields(prompt: string): { tag?: string; headline?: string; subline?: string; accentWords?: string[] } {
-  const lines = prompt.split("\n");
-  const get = (key: string) => {
-    const line = lines.find((l) => new RegExp(`^\\s*${key}\\s*:`, "i").test(l));
-    return line ? line.replace(new RegExp(`^\\s*${key}\\s*:\\s*`, "i"), "").trim() : undefined;
-  };
-  const tag = get("tag") || get("eyebrow");
-  const headline = get("headline");
-  const subline = get("subline") || get("subtitle") || get("sub");
-
-  // Parse accent words like (accent "Touch Ads") or accent: "Touch Ads"
-  const accentMatch = prompt.match(/\(?\s*accent\s+["']([^"']+)["']\s*\)?/i)
-    || prompt.match(/accent\s*:\s*["']([^"']+)["']/i);
-  const accentWords = accentMatch ? [accentMatch[1]] : undefined;
-
-  return { tag, headline, subline, accentWords };
-}
-
+// ── Main export ───────────────────────────────────────────────────────────
 export async function prepareForFlowStyleV1(request: {
   prompt: string;
   size?: string;
@@ -190,21 +205,21 @@ export async function prepareForFlowStyleV1(request: {
   brandName?: string | null;
 }): Promise<PreparedFlow> {
   const reference = request.referenceImages?.[0] || null;
-  const brand = brandBlock(request.styleGuide, request.brandName);
-  const productName = request.brandName || "this brand";
   const sg = request.styleGuide;
+  const desc = brandDescription(sg, request.brandName);
+  const ctx = brandContext(sg, request.brandName);
 
-  // The simple, high-performing prompt — Gemini does the psychology analysis
+  // ── The proven Gemini prompt ──────────────────────────────────────────
   const userPrompt = [
-    `Analyze the psychology + create 10 JSON prompts that clone this image 1:1 for [${productName}].`,
+    `Analyze the psychology + create 10 JSON prompts that clone this image 1:1 for [${desc}].`,
+    `Add the JSON prompt to the template:`,
+    SKELETON,
     "",
-    ...(brand ? [`Brand context:\n${brand}`, ""] : []),
-    `Ad request:\n${request.prompt}`,
+    ...(ctx ? [`Brand context (use these colors and details):\n${ctx}`, ""] : []),
+    `Ad request (use this exact copy):\n${request.prompt}`,
     "",
-    "Return a JSON array of exactly 10 concept objects, best first.",
-    "Each object should fully describe how to recreate the composition, lighting, hierarchy, and psychology of the reference — adapted for this brand's product.",
-    "Include: title, canvas, product, headline, eyebrow, subtitle, background (hex), accent (hex), hero (position/size/render/lighting/shadow), composition (layout details), style, reference_priority, negative_prompt.",
-    "Output ONLY the JSON array, no commentary.",
+    "Return a JSON array of exactly 10 filled concepts, best first.",
+    "Replace every \"--\" with real content. Output ONLY the JSON array.",
   ].join("\n");
 
   const client = getGeminiTextClient();
@@ -229,38 +244,39 @@ export async function prepareForFlowStyleV1(request: {
 
   const best = cands[0];
 
-  // ── Post-process: override with real brand values + exact user text ──
-  // Gemini may rephrase or drop these; we guarantee them in the final prompt.
-  const adFields = parseAdFields(request.prompt);
-
-  // Brand colors → override whatever Gemini put
+  // ── Override with real brand values — Gemini's guesses cannot win ───────
   if (sg?.backgroundColor) best.background = sg.backgroundColor;
-  if (sg?.primaryColor) best.primary_color = sg.primaryColor;
   if (sg?.accentColor) best.accent = sg.accentColor;
+  if (sg?.primaryColor) best.primary_color = sg.primaryColor;
   if (sg?.secondaryColor) best.text_color = sg.secondaryColor;
   if (sg?.headingFont) best.font = sg.headingFont;
 
-  // User's exact ad text → override
+  // Override with exact ad text from user's prompt
+  const adFields = parseAdFields(request.prompt);
   if (adFields.tag) best.eyebrow = adFields.tag;
   if (adFields.headline) best.headline = adFields.headline;
   if (adFields.subline) {
-    // Strip "Swipe" fragments (single ad, never carousel)
+    // Strip "Swipe" fragments — single ad, never carousel
     const cleaned = adFields.subline.replace(/swipe\s*(for\s*)?/gi, "").trim();
     if (cleaned) best.subtitle = cleaned;
   }
   if (adFields.accentWords?.length) best.accent_words = adFields.accentWords;
 
-  const prompt = flattenV1Json(best, request.size);
-  if (prompt.length < 40) throw new Error("Style flow V1: prompt came back too short. Try again.");
+  // Set canvas from request size if not set
+  if (!best.canvas && request.size) best.canvas = request.size;
+
+  // ── Flatten to long detailed prose ───────────────────────────────────────
+  const prompt = flattenV1Json(best);
+  if (prompt.length < 60) throw new Error("Style flow V1: prompt came back too short. Try again.");
 
   const trace = [
     `Style flow V1 (psychology clone): Gemini wrote ${cands.length} JSON concepts; used #1.`,
-    `Concept: ${str(best.title) || str(best.headline) || "(untitled)"}`,
-    `JSON #1:\n${JSON.stringify(best, null, 2)}`,
+    `Brand: ${desc}`,
+    `JSON #1 (after overrides):\n${JSON.stringify(best, null, 2)}`,
   ].join("\n");
 
-  // FLOW1_ATTACH_REFERENCE=true → send reference to Flow worker too.
-  // Default: false — Gemini uses it but Flow does not receive it.
+  // FLOW1_ATTACH_REFERENCE=true → pass reference to Flow worker too.
+  // Default false: Gemini uses it, Flow does not receive it.
   const attachRef = process.env.FLOW1_ATTACH_REFERENCE === "true" ? reference : null;
 
   return { prompt, reference: attachRef, structured: true, trace };
