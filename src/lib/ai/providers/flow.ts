@@ -63,6 +63,9 @@ export async function flowGenerateImage(
   const toCdn = (img: string | null) => (img ? persistDataImage(img, "flow-refs") : Promise.resolve(null));
   const attachmentUrls = await Promise.all(attachments.map((a) => toCdn(a) as Promise<string>));
   const reference = await toCdn(prepared.reference);
+  // The image the prompt writer studied. Separate from `reference`, which is only what Flow itself receives.
+  const analyzedReference = await toCdn(prepared.analyzedReference ?? null);
+  console.log("[FLOW] REFERENCE image analyzed:", analyzedReference || "none");
   console.log("[FLOW] REFERENCE image sent to Flow:", reference || "none");
   console.log("[FLOW] ATTACHMENTS sent to Flow:", attachmentUrls.length ? attachmentUrls.join(" , ") : "none");
   const beforeCompact = prepared.prompt;

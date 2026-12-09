@@ -212,6 +212,7 @@ export async function prepareForFlowStyleV1(request: {
   brandName?: string | null;
 }): Promise<PreparedFlow> {
   const reference = request.referenceImages?.[0] || null;
+  console.log("[V1] REFERENCE image for analysis:", reference ? (/^https?:\/\//.test(reference) ? reference : "(uploaded data image, URL logged below after upload)") : "none");
   const sg = request.styleGuide;
   const desc = brandDescription(sg, request.brandName);
   const ctx = brandContext(sg, request.brandName);
@@ -316,6 +317,10 @@ export async function prepareForFlowStyleV1(request: {
   // Set canvas from request size if not set
   if (!best.canvas && request.size) best.canvas = request.size;
 
+  // The model invents a placeholder URL here (e.g. example.com/reference.jpg). Put the real one in, or drop it.
+  if (reference && /^https?:\/\//.test(reference)) best.reference_image = reference;
+  else delete best.reference_image;
+
   // ── Flatten to long detailed prose ───────────────────────────────────────
   const prompt = flattenV1Json(best);
   if (prompt.length < 60) throw new Error("Style flow V1: prompt came back too short. Try again.");
@@ -330,5 +335,5 @@ export async function prepareForFlowStyleV1(request: {
   // Default false: Gemini uses it, Flow does not receive it.
   const attachRef = process.env.FLOW1_ATTACH_REFERENCE === "true" ? reference : null;
 
-  return { prompt, reference: attachRef, structured: true, trace };
+  return { prompt, reference: attachRef, structured: true, trace, analyzedReference: reference };
 }
