@@ -766,6 +766,20 @@ class PlaywrightFlowDriver(Driver):
                     }''', img_count_before)
                     if state['pct']:
                         saw_progress = True
+                    # Flow shows its own refusal ("Something went wrong. Please try again.", "unusual activity", ...)
+                    # right under the prompt box. Fail now with Flow's exact words instead of waiting out the deadline.
+                    if not state['newImg'] and not state['pct']:
+                        try:
+                            body_text = await page.evaluate("() => document.body.innerText || ''")
+                        except Exception:
+                            body_text = ""
+                        refusal = next((ln.strip() for ln in body_text.splitlines() if _REFUSE_RX.search(ln)), None)
+                        if refusal:
+                            await keep_debug(page)
+                            await page.screenshot(path="debug_generation_timeout.png")
+                            raise Retryable(
+                                f"Flow refused the generation after {elapsed}s: '{refusal[:160]}'. "
+                                f"This is Flow's own error for this account (quota, rate limit, or a flagged prompt).")
                     if elapsed % 10 == 0 or state['pct'] is None:
                         print(f"[stealth]   +{elapsed}s: pct={state['pct']!r} imgs={state['imgCount']} newImg={state['newImg']}", flush=True)
                     # Done = no progress bar visible AND a NEW image appeared (more than before)
