@@ -57,12 +57,14 @@ async function handlePOST(request: Request) {
     let logoPosition: LogoPosition | undefined = undefined;
     let logoScale: number | undefined = undefined;
     let brandStyleGuide: Record<string, unknown> | null = null;
+    let brandRecord: { name?: string | null; styleGuide: unknown } | null = null;
 
     if (brandId) {
       const brand = await db.brand.findFirst({
         where: { id: brandId, userId: session.user.id },
         include: { styleGuide: true },
       });
+      brandRecord = brand;
       if (brand?.logo) {
         logoUrl = brand.logo;
         logoScale = brand.logoScale ?? undefined;
@@ -113,8 +115,8 @@ async function handlePOST(request: Request) {
       //   - otherwise from generationPool (template panels)
       // Never mix the two pools together.
       let resolvedReferences: string[] = referenceImages || [];
-      if (!resolvedReferences.length && brand) {
-        const sg = brand.styleGuide as unknown as { generationPool?: string[]; referenceImages?: string[] } | null;
+      if (!resolvedReferences.length && brandRecord) {
+        const sg = brandRecord.styleGuide as unknown as { generationPool?: string[]; referenceImages?: string[] } | null;
         const userRefs = Array.isArray(sg?.referenceImages) ? (sg!.referenceImages as string[]).filter(Boolean) : [];
         const templatePool = Array.isArray(sg?.generationPool) ? (sg!.generationPool as string[]).filter(Boolean) : [];
         // User's own refs take priority; fall back to template pool
@@ -126,7 +128,7 @@ async function handlePOST(request: Request) {
           console.log(`[IMAGE] 🎲 Random reference picked from ${src} (${pool.length} available):`, picked);
         }
       }
-      response = await flowGenerateImage({ prompt, size: imageSize, styleGuide: brandStyleGuide, productImage: productImage || null, referenceImages: resolvedReferences, brandName: brandName || (brand as any)?.name || null });
+      response = await flowGenerateImage({ prompt, size: imageSize, styleGuide: brandStyleGuide, productImage: productImage || null, referenceImages: resolvedReferences, brandName: brandName || brandRecord?.name || null });
     } else if (preferOpenAI && process.env.OPENAI_API_KEY) {
       console.log("[IMAGE] 🚀 Using OpenAI...", productImage ? "(with product image)" : "");
       response = await openaiGenerateImage({

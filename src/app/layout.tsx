@@ -4,6 +4,7 @@ import localFont from "next/font/local";
 import "./globals.css";
 import { Toaster } from "react-hot-toast";
 import AuthProvider from "@/components/layout/AuthProvider";
+import GoogleAnalytics from "@/components/analytics/GoogleAnalytics";
 import Preloader, { preloaderGuard } from "@/components/layout/Preloader";
 // @pilot-start
 import PilotBoot from "@/pilot/PilotBoot";
@@ -41,6 +42,7 @@ const helveticaNow = localFont({
 });
 
 export const metadata: Metadata = {
+  metadataBase: new URL(process.env.NEXT_PUBLIC_SITE_URL || "https://www.makesocial.io"),
   title: "MakeSocial — AI Content Automation",
   description:
     "Generate stunning social media graphics, copy, and campaigns with AI. Automate your content pipeline.",
@@ -76,6 +78,7 @@ export default function RootLayout({
       </head>
       {/* Setting the body className to helveticaNow.className applies it globally */}
       <body className={`${helveticaNow.className} antialiased`}>
+        <GoogleAnalytics />
         {/* @pilot-start */}
         <PilotBoot />
         {/* @pilot-end */}
