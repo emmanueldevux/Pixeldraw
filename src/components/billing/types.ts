@@ -9,8 +9,8 @@ export interface BillingCard {
 }
 
 export interface BillingOverview {
-  paymentsReady: boolean;
-  payment: { currency: string; ngnPerUsd: number };
+  stripeReady: boolean;
+  publishableKey: string | null;
   balanceMilli: number;
   nextExpiry: string | null;
   settings: {
