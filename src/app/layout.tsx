@@ -5,6 +5,7 @@ import "./globals.css";
 import { Toaster } from "react-hot-toast";
 import AuthProvider from "@/components/layout/AuthProvider";
 import GoogleAnalytics from "@/components/analytics/GoogleAnalytics";
+import { GoogleTagManagerHead } from "@/components/analytics/GoogleTagManager";
 import Preloader, { preloaderGuard } from "@/components/layout/Preloader";
 // @pilot-start
 import PilotBoot from "@/pilot/PilotBoot";
@@ -67,6 +68,7 @@ export default function RootLayout({
       className={`${inter.variable} ${interTight.variable} ${helveticaNow.variable}`}
     >
       <head>
+        <GoogleTagManagerHead />
         <script dangerouslySetInnerHTML={{ __html: preloaderGuard }} />
         <link rel="preload" as="image" href="/templates/images/preloader%20logo.png" />
         <link rel="preconnect" href="https://fonts.googleapis.com" />
