@@ -196,7 +196,7 @@ export async function subscribe(userId: string, planKey: string) {
   const pi = invoice?.payment_intent;
   if (sub.status === "active") {
     if (invoice?.id) await grantFromInvoice(invoice.id);
-    return { status: "active" as const };
+    return { status: "active" as const, subscriptionId: sub.id as string };
   }
   if (pi?.status === "requires_action") {
     return { status: "requires_action" as const, clientSecret: pi.client_secret as string, subscriptionId: sub.id as string };
