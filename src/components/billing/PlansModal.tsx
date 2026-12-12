@@ -4,6 +4,7 @@ import { Check } from "lucide-react";
 import { Shell, btnPrimary, btnSecondary } from "./Shell";
 import { getStripeJs } from "./stripeClient";
 import { formatCredits, usd } from "@/lib/billing/units";
+import { trackBeginCheckout, trackPurchase } from "@/lib/analytics";
 import type { BillingOverview } from "./types";
 
 export function PlansModal({
@@ -25,6 +26,9 @@ export function PlansModal({
   const best = overview.plans.reduce((m, p) => Math.max(m, p.creditsMilli / p.priceCents), 0);
 
   async function choose(planKey: string) {
+    const plan = overview.plans.find((p) => p.key === planKey);
+    const item = { itemId: `plan_${planKey}`, itemName: plan ? `${plan.name} plan` : planKey };
+    if (plan) trackBeginCheckout({ valueCents: plan.priceCents, ...item });
     if (overview.cards.length === 0) return onAddCard();
     setBusy(planKey);
     setError(null);
@@ -46,6 +50,7 @@ export function PlansModal({
           body: JSON.stringify({ subscriptionId: data.subscriptionId }),
         });
       }
+      if (plan && data.subscriptionId) trackPurchase({ transactionId: data.subscriptionId, valueCents: plan.priceCents, ...item });
       setDone(true);
       onDone();
     } catch (e) {

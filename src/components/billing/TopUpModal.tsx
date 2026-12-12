@@ -4,6 +4,7 @@ import { useState } from "react";
 import { CheckCircle2 } from "lucide-react";
 import { Shell, btnPrimary, btnSecondary, inputCls, CardLabel } from "./Shell";
 import { getStripeJs } from "./stripeClient";
+import { trackBeginCheckout, trackPurchase } from "@/lib/analytics";
 import { centsToMilli, formatCredits, usd } from "@/lib/billing/units";
 import type { BillingOverview, TopUpOptions } from "./types";
 
@@ -60,6 +61,7 @@ export function TopUpModal({
           body: JSON.stringify({ paymentIntentId: data.paymentIntentId }),
         });
       }
+      trackPurchase({ transactionId: data.paymentIntentId, valueCents: cents, itemId: "credits_topup", itemName: "Credit top-up" });
       setStep("done");
       onDone();
     } catch (e) {
@@ -146,7 +148,16 @@ export function TopUpModal({
         <>
           <button className={btnSecondary} onClick={onClose}>Cancel</button>
           {hasCard ? (
-            <button className={btnPrimary} disabled={!valid} onClick={() => setStep("confirm")}>Continue</button>
+            <button
+              className={btnPrimary}
+              disabled={!valid}
+              onClick={() => {
+                trackBeginCheckout({ valueCents: cents, itemId: "credits_topup", itemName: "Credit top-up" });
+                setStep("confirm");
+              }}
+            >
+              Continue
+            </button>
           ) : (
             <button className={btnPrimary} onClick={onAddCard}>Add payment method</button>
           )}

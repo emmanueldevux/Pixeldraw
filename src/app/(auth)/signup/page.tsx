@@ -8,6 +8,7 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { signIn } from "next-auth/react";
+import { track } from "@/lib/analytics";
 import Button from "@/components/ui/Button";
 import Input from "@/components/ui/Input";
 
@@ -38,6 +39,8 @@ export default function SignupPage() {
         setLoading(false);
         return;
       }
+
+      track("sign_up", { method: "email" });
 
       // Auto-login after signup
       await signIn("credentials", {

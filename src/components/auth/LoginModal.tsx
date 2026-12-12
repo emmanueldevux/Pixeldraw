@@ -8,6 +8,7 @@
 
 import { useState } from "react";
 import { signIn } from "next-auth/react";
+import { track } from "@/lib/analytics";
 
 interface LoginModalProps {
   open: boolean;
@@ -62,6 +63,7 @@ export default function LoginModal({ open, onClose, notice }: LoginModalProps) {
           setLoading(false);
           return;
         }
+        track("sign_up", { method: "email" });
       }
       // Sign in (covers both: fresh signup and returning user). The session
       // flips to authenticated and AuthGate closes this popup + replays intent.

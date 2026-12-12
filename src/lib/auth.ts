@@ -85,12 +85,18 @@ export const authOptions: NextAuthOptions = {
       if (session.user && token.sub) {
         session.user.id = token.sub;
       }
+      // Lets the browser send one GA4 sign_up for accounts created through Google (see SignupTracker).
+      if (session.user && token.newSignup) session.user.newSignup = true;
       return session;
     },
-    async jwt({ token, user }) {
+    async jwt({ token, user, isNewUser, trigger }) {
       if (user) {
         token.sub = user.id;
       }
+      // isNewUser is only true when the adapter just created the user (Google sign-up).
+      // Email sign-ups are tracked in the browser right after /api/auth/signup.
+      if (isNewUser) token.newSignup = true;
+      if (trigger === "update" && token.newSignup) delete token.newSignup;
       return token;
     },
   },
@@ -104,6 +110,7 @@ declare module "next-auth" {
       name?: string | null;
       email?: string | null;
       image?: string | null;
+      newSignup?: boolean;
     };
   }
 }
