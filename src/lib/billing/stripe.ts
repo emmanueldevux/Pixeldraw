@@ -31,11 +31,24 @@ export async function getOrCreateAccount(userId: string) {
 
 export async function ensureCustomer(userId: string) {
   const account = await getOrCreateAccount(userId);
-  if (account.stripeCustomerId) return { customerId: account.stripeCustomerId, account };
+  let recreate = false;
+  if (account.stripeCustomerId) {
+    // The saved customer can be missing from the current Stripe account (e.g. keys switched
+    // between test and live mode). If so, make a fresh one instead of failing.
+    try {
+      const existing: any = await getStripe().customers.retrieve(account.stripeCustomerId);
+      if (!existing?.deleted) return { customerId: account.stripeCustomerId, account };
+      recreate = true;
+    } catch (e) {
+      const code = (e as { code?: string })?.code;
+      if (code !== "resource_missing") throw e;
+      recreate = true;
+    }
+  }
   const user = await db.user.findUnique({ where: { id: userId }, select: { email: true, name: true } });
   const customer = await getStripe().customers.create(
     { email: user?.email ?? undefined, name: user?.name ?? undefined, metadata: { userId } },
-    { idempotencyKey: `cust:${userId}` }
+    { idempotencyKey: recreate ? `cust:${userId}:${Date.now()}` : `cust:${userId}` }
   );
   const updated = await db.billingAccount.update({
     where: { userId },
