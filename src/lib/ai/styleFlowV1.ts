@@ -46,7 +46,6 @@ const SKELETON = `{
   "before_card": "--",
   "after_card": "--",
   "style": "--",
-  "font": "--",
   "reference_priority": "--",
   "negative_prompt": "--"
 }`;
@@ -214,40 +213,13 @@ export async function prepareForFlowStyleV1(request: {
   const reference = request.referenceImages?.[0] || null;
   const sg = request.styleGuide;
   const desc = brandDescription(sg, request.brandName);
-  const ctx = brandContext(sg, request.brandName);
 
-  // ── The proven Gemini prompt ──────────────────────────────────────────
+  // ── STEP 1: this is ALL that goes to the AI — image + one line + the template.
+  // No brand colors, no ad copy, no field rules. Colors/text are applied in step 2.
   const userPrompt = [
-    `Analyze the psychology + create 5 JSON prompts that clone this image 1:1 for [${desc}].`,
-    `Add the JSON prompt to the template:`,
+    `Analyze the psychology + create 3 JSON prompts that clone this image 1:1 for [${desc}]. add the json prompt to the template`,
     SKELETON,
-    "",
-    ...(ctx ? [`Brand context (use these colors and details):\n${ctx}`, ""] : []),
-    `Ad request (use this exact copy):\n${request.prompt}`,
-    "",
-    "Return a JSON array of exactly 3 filled concepts, best first.",
-    "Replace every \"--\" with real content. Output ONLY the JSON array.",
-    "",
-    "FIELD RULES — read carefully before filling each field:",
-    "",
-    "HEADLINE / EYEBROW / SUBTITLE: These must be the EXACT verbatim copy text that appears on the image. The value is placed directly as rendered text. Never describe the headline — write it.",
-    "  Bad: \"A bold stacked headline announcing the product launch.\"",
-    "  Good: \"Find Your 2027 Amazon Product Idea\"",
-    "  Bad: \"Small uppercase label above the headline.\"",
-    "  Good: \"AMAZON SALES DROPPED?\"",
-    "",
-    "ALL OTHER FIELDS (background, accent, hero.*, composition.*, before_card, after_card, style, etc.): Write a full, rich descriptive sentence — the way a senior art director briefs a designer. Be specific: exact positions, hex colors, materials, lighting quality, shadow type, how elements bleed off edges, card angles, arrow details, ring thickness.",
-    "  Bad: \"Circular ring behind product.\"",
-    "  Good: \"A thick oversized vivid orange circular ring extends beyond the top-right and lower-right canvas edges, sitting behind the hero product to create depth and frame the composition.\"",
-    "",
-    "HERO.RENDER: Study the reference image. If the product is a photo or 3D render → 'Photorealistic premium studio product rendering, preserving exact brand identity, colors, geometry, proportions, and material textures'. If flat vector → 'Flat vector illustration with crisp clean shapes'. Never default to illustration if the reference shows photography.",
-    "STYLE: Describe the exact visual treatment cloned from the reference — e.g. 'Luxury technology advertising combined with modern editorial graphic design'. Clone it, don't invent.",
-    "FONT: Identify the exact headline font family from the reference image — e.g. 'Nunito', 'Bebas Neue', 'Montserrat'. Write just the font name.",
-    "COMPOSITION.HEADLINE: Describe the exact layout position and treatment of the headline block — e.g. 'Large stacked typography occupying upper-left and middle-left.'",
-    "COMPOSITION.ARC: Describe the background graphic element behind the hero — e.g. 'Thick oversized orange circular ring behind the hero product.'",
-    "COMPOSITION.EYEBROW: Describe the eyebrow treatment — e.g. 'Orange four-point sparkle and small Before vs After label in the top-left.'",
-    "BEFORE_CARD / AFTER_CARD: Describe the actual card content and visual difference specifically.",
-  ].join("\n");
+  ].join("\n\n");
 
   // V1 JSON analysis: try GPT-4o first (reliable vision + JSON), fall back to Gemini.
   const userContent: any = reference
@@ -293,7 +265,9 @@ export async function prepareForFlowStyleV1(request: {
   const cands = parseCandidates(raw);
   if (!cands.length) throw new Error("Style flow V1: Gemini did not return usable JSON. Try again.");
 
-  const best = cands[0];
+  // STEP 2: pick one concept at random, then add the heading, text and colors ourselves.
+  const pickedIdx = Math.floor(Math.random() * cands.length);
+  const best = cands[pickedIdx];
 
   // ── Override with real brand values — Gemini's guesses cannot win ───────
   if (sg?.backgroundColor) best.background = sg.backgroundColor;
@@ -321,9 +295,9 @@ export async function prepareForFlowStyleV1(request: {
   if (prompt.length < 60) throw new Error("Style flow V1: prompt came back too short. Try again.");
 
   const trace = [
-    `Style flow V1 (psychology clone): Gemini wrote ${cands.length} JSON concepts; used #1.`,
+    `Style flow V1 (psychology clone): AI wrote ${cands.length} JSON concepts; used #${pickedIdx + 1}.`,
     `Brand: ${desc}`,
-    `JSON #1 (after overrides):\n${JSON.stringify(best, null, 2)}`,
+    `JSON #${pickedIdx + 1} (after overrides):\n${JSON.stringify(best, null, 2)}`,
   ].join("\n");
 
   // FLOW1_ATTACH_REFERENCE=true → pass reference to Flow worker too.
