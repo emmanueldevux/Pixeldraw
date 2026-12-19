@@ -89,17 +89,17 @@ class Swapper:
         return max(faces, key=self.area)
 
 
-def swap(face_path, target_path, out_dir=None, which="largest", max_seconds=60, max_side=720, fps_cap=24):
+def swap(face_path, target_path, out_dir=None, which="largest", max_seconds=60, max_side=720, fps_cap=24, models=None, progress=None, name="face-swap"):
     """Swap the face in face_path onto target_path (a photo or a video). Returns the output file path."""
     out_dir = out_dir or WORK
-    analyser, sess = load_models()
+    analyser, sess = models or load_models()
     sw = Swapper(analyser, sess)
     sf = sw.source_face(face_path)
 
     if target_path.lower().endswith(IMG_EXT):
         img = cv2.imread(target_path)
         out = sw.apply(img, sf, which)
-        dst = os.path.join(out_dir, "face-swap.jpg")
+        dst = os.path.join(out_dir, name + ".jpg")
         cv2.imwrite(dst, out, [cv2.IMWRITE_JPEG_QUALITY, 95])
         return dst
 
@@ -131,13 +131,14 @@ def swap(face_path, target_path, out_dir=None, which="largest", max_seconds=60, 
                 pass
             wr.write(fr)
             done += 1
+            if progress: progress(min(0.98, done / expected))
             if done % 25 == 0 or done == expected:
                 el = time.time() - t0
                 print(f"\r{done}/{expected} frames  ({done / el:.1f} fps, ~{(expected - done) / max(done / el, 0.01) / 60:.1f} min left)   ", end="")
         i += 1
     wr.release(); cap.release()
     print()
-    dst = os.path.join(out_dir, "face-swap.mp4")
+    dst = os.path.join(out_dir, name + ".mp4")
     cmd = ["ffmpeg", "-y", "-loglevel", "error", "-i", silent, "-i", target_path, "-map", "0:v", "-map", "1:a?",
            "-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-pix_fmt", "yuv420p", "-c:a", "aac",
            "-shortest", "-movflags", "+faststart", dst]
