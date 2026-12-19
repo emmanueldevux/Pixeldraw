@@ -85,6 +85,17 @@ const TOOLS: Tool[] = [
     art: <VoiceArt />,
   },
   {
+    name: "Face Swap",
+    tag: "Photo studio",
+    headline: (<>Swap any <mark className="rounded-md bg-[#FFE3A3] px-1">face</mark><br />in seconds.</>),
+    description: "Put the face from one photo onto another. Upload two photos and download the result.",
+    href: "/free-tools/faceswap",
+    stat: "Free · runs on our server",
+    accent: "#FFE3A3",
+    logo: <Logo><circle cx="12" cy="9" r="4" /><path d="M4 21c1-4 4-6 8-6s7 2 8 6" /></Logo>,
+    art: <VoiceArt />,
+  },
+  {
     name: "Scribe",
     tag: "Coming soon",
     headline: (<>Speech to <mark className="rounded-md bg-[#BFE3FF] px-1">text</mark><br />in seconds.</>),
