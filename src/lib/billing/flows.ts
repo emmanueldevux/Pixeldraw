@@ -14,7 +14,7 @@
 // ============================================================
 
 import { db } from "@/lib/db";
-import { getStripe, ensureCustomer, getOrCreateAccount, stripeMessage } from "./stripe";
+import { getStripe, ensureCustomer, getOrCreateAccount, getLiveCustomer, stripeMessage } from "./stripe";
 import { getSettings } from "./settings";
 import { getPlans } from "./pricing";
 import { grantCredits, getBalanceMilli, writeNote } from "./ledger";
@@ -299,9 +299,9 @@ export async function setDefaultPaymentMethod(userId: string, paymentMethodId: s
 }
 
 export async function listCards(userId: string) {
-  const account = await getOrCreateAccount(userId);
-  if (!account.stripeCustomerId) return [];
-  const list = await getStripe().paymentMethods.list({ customer: account.stripeCustomerId, type: "card" });
+  const { customerId, account } = await getLiveCustomer(userId);
+  if (!customerId) return [];
+  const list = await getStripe().paymentMethods.list({ customer: customerId, type: "card" });
   return list.data.map((pm: any) => ({
     id: pm.id as string,
     brand: pm.card?.brand as string,
@@ -313,7 +313,8 @@ export async function listCards(userId: string) {
 }
 
 export async function removeCard(userId: string, paymentMethodId: string) {
-  const account = await getOrCreateAccount(userId);
+  const { account } = await getLiveCustomer(userId);
+  if (!account.stripeCustomerId) throw new Error("Not your card");
   const stripe = getStripe();
   const pm: any = await stripe.paymentMethods.retrieve(paymentMethodId);
   if (pm.customer !== account.stripeCustomerId) throw new Error("Not your card");
