@@ -8,7 +8,7 @@
 import type { StyleGuideData } from "@/types";
 import { getGeminiTextClient } from "./providers/geminiText";
 
-export type PreparedFlow = { prompt: string; reference: string | null; structured: boolean; trace: string };
+export type PreparedFlow = { prompt: string; reference: string | null; structured: boolean; trace: string; analyzedReference?: string | null }; // analyzedReference: the image the prompt writer studied (for A/B testing)
 
 const ASPECTS: Record<string, { r: number; label: string }> = {
   "1:1": { r: 1, label: "1:1 (1080x1080)" },
@@ -168,5 +168,5 @@ export async function prepareForFlowStyle(request: {
   const prompt = flattenStyleJson(best, aspect);
   if (prompt.length < 80) throw new Error("Style flow: the chosen prompt came back empty. Try again.");
   const trace = `Style flow: Gemini wrote ${cands.length} JSON prompts from the reference; used #1.\nConcept: ${str(cands[0].concept)}\nJSON #1:\n${JSON.stringify(cands[0], null, 1)}`;
-  return { prompt, reference, structured: true, trace };
+  return { prompt, reference, structured: true, trace, analyzedReference: reference };
 }
