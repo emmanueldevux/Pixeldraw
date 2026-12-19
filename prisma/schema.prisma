@@ -441,3 +441,39 @@ model SlideshowStyle {
 
   @@index([ownerId])
 }
+
+// ==================== Saved chat + generation history ====================
+// Used by /api/chat-session and src/lib/generations.ts (and /api/generations, learning.ts).
+// These models were referenced in code but missing here, so db.chatSession / db.generation
+// were undefined at runtime ("Cannot read properties of undefined (reading 'upsert')").
+
+model ChatSession {
+  id        String   @id @default(cuid())
+  userId    String
+  brandId   String
+  messages  Json     @default("[]") // last 80 messages; images are URLs, never raw data
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([userId, brandId])
+}
+
+model Generation {
+  id        String   @id @default(cuid())
+  userId    String
+  brandId   String?
+  kind      String   // "image" | "carousel" | "template"
+  title     String   @default("")
+  imageUrls String[]
+  caption   String?  @db.Text
+  prompt    String?  @db.Text
+  meta      Json?
+  downloads Int      @default(0)
+  redos     Int      @default(0)
+  deleted   Boolean  @default(false)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([userId, createdAt])
+  @@index([brandId])
+}
